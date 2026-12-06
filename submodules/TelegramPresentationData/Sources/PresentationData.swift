@@ -136,13 +136,22 @@ public final class PresentationData: Equatable {
     }
 }
 
+/// Server language packs name the client "Telegram"; the strings about the client itself are rebranded here, as they
+/// are read (`AppNameRebranding`).
 public func dictFromLocalization(_ value: Localization) -> [String: String] {
     var dict: [String: String] = [:]
     for entry in value.entries {
         switch entry {
             case let .string(key, value):
-                dict[key] = value
+                dict[key] = AppNameRebranding.appliesTo(key: key) ? AppNameRebranding.rebrand(value) : value
             case let .pluralizedString(key, zero, one, two, few, many, other):
+                let rebrand: (String) -> String = AppNameRebranding.appliesTo(key: key) ? AppNameRebranding.rebrand : { $0 }
+                let zero = zero.map(rebrand)
+                let one = one.map(rebrand)
+                let two = two.map(rebrand)
+                let few = few.map(rebrand)
+                let many = many.map(rebrand)
+                let other = rebrand(other)
                 if let zero = zero {
                     dict["\(key)_zero"] = zero
                 }
