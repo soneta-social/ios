@@ -9,6 +9,10 @@ public enum NewsFeedDisplayMode: Int32, Codable, Equatable {
     /// A full post, as a feed in Threads or X: the message bubble's content, its media in a horizontal
     /// gallery under the text.
     case expanded = 1
+    /// Posts as a channel's chat shows them: bubbles with tails on the chat's wallpaper, media inside, time and views
+    /// in the bubble's status line, reactions and comments, the channel's avatar beside a run's last bubble. A build
+    /// that does not know it reads it as `.compact`.
+    case bubbles = 2
 }
 
 public struct NewsFeedSettings: Codable, Equatable {

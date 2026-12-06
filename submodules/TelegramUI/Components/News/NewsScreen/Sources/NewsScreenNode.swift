@@ -25,6 +25,7 @@ import UndoUI
 import Pasteboard
 import TranslateUI
 import Speak
+import WallpaperBackgroundNode
 
 /// What a post row's context menu offers (the design of 2026-11-27): For you's votes and Share, over a preview of
 /// the post.
@@ -141,6 +142,12 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// Compact rows or expanded posts: the header's switch (and the "…" menu's choice), kept across launches
     /// (`NewsFeedSettings`).
     private(set) var displayMode: NewsFeedDisplayMode = .compact
+    /// The chat's wallpaper under the feeds in Bubbles, made the first time Bubbles shows; transparent in the other
+    /// modes. The bubbles' buttons draw their plates from it (`NewsFeedPostExpandedContent.wallpaperNode`).
+    private var wallpaperNode: WallpaperBackgroundNode?
+    /// The reactions a Bubbles row's bubble can show, as the chat's.
+    private var availableReactions: AvailableReactions?
+    private var availableReactionsDisposable: Disposable?
     /// The stored choice's reads and this screen's saves of it not yet completed (`setDisplayMode`).
     private var displayModeReports = NewsDisplayModeReports()
     /// The spoiler photos and videos revealed here, for the screen's lifetime: every list's rows read it.
@@ -405,7 +412,17 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 return
             }
             self.accountPeer = peer
-            if self.displayMode == .expanded {
+            if self.displayMode != .compact {
+                self.updateLists(transition: .immediate)
+            }
+        })
+        self.availableReactionsDisposable = (context.engine.stickers.availableReactions()
+        |> deliverOnMainQueue).start(next: { [weak self] availableReactions in
+            guard let self, self.availableReactions != availableReactions else {
+                return
+            }
+            self.availableReactions = availableReactions
+            if self.displayMode == .bubbles {
                 self.updateLists(transition: .immediate)
             }
         })
@@ -415,6 +432,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.foregroundDisposable?.dispose()
         self.settingsDisposable?.dispose()
         self.accountPeerDisposable?.dispose()
+        self.availableReactionsDisposable?.dispose()
     }
 
     // MARK: Display mode (the header's switch, the "…" menu's Compact / Expanded, the pinch)
@@ -441,7 +459,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         return newsDisplayModeSwitchIsAvailable(isSearchActive: self.isSearchActive, isTabSwitching: self.tappedSegment != nil)
     }
 
-    /// The header's switch: the other mode, morphing the rows at once (no menu to wait for).
+    /// The header's switch: the other mode, morphing the rows at once (no menu to wait for). Bubbles, a full post as
+    /// Expanded is, switches to Compact (the switch shows the same inward arrows for both).
     private func toggleDisplayMode() {
         guard self.displayModeSwitchIsAvailable else {
             return
@@ -454,6 +473,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             return
         }
         self.displayMode = displayMode
+        self.updateWallpaper(animated: animated)
         // The switch's arrows follow every change; only a change made now plays their animation, and not under Reduce
         // Motion, the app's or the system's.
         self.headerView.setDisplayMode(displayMode, animated: newsDisplayModeArrowsAnimate(isAnimated: animated, appReducesMotion: self.presentationData.reduceMotion, systemReducesMotion: UIAccessibility.isReduceMotionEnabled))
@@ -495,6 +515,54 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self.trackAddedReading(settled: true)
             self.updatePill(transition: .immediate, settled: true)
         }
+    }
+
+    /// Bubbles shows the chat's wallpaper under the feeds, fading in and out with the switch.
+    private func updateWallpaper(animated: Bool) {
+        let isShown = self.displayMode == .bubbles
+        if isShown, self.wallpaperNode == nil {
+            let wallpaperNode = createWallpaperBackgroundNode(context: self.context, forChatDisplay: true)
+            wallpaperNode.alpha = 0.0
+            wallpaperNode.update(wallpaper: self.presentationData.chatWallpaper, animated: false)
+            self.insertSubnode(wallpaperNode, belowSubnode: self.listsContainerNode)
+            self.wallpaperNode = wallpaperNode
+            if let (layout, _) = self.validLayout {
+                wallpaperNode.frame = CGRect(origin: CGPoint(), size: layout.size)
+                wallpaperNode.updateLayout(size: layout.size, displayMode: .aspectFill, transition: .immediate)
+            }
+        }
+        guard let wallpaperNode = self.wallpaperNode else {
+            return
+        }
+        let transition: ContainedViewLayoutTransition = animated ? .animated(duration: NewsScreenNode.displayModeTransition.duration, curve: .easeInOut) : .immediate
+        transition.updateAlpha(node: wallpaperNode, alpha: isShown ? 1.0 : 0.0)
+    }
+
+    /// A tap on a Bubbles row's reaction: chosen, it goes; otherwise it replaces the user's reaction, as a tap in a
+    /// chat does for one reaction. The default reaction (a double tap) is the chat's to pick: the feed leaves it.
+    private func toggleReaction(message: EngineMessage, reaction: MessageReaction.Reaction?) {
+        guard let reaction else {
+            return
+        }
+        var chosen: [MessageReaction.Reaction] = []
+        for attribute in message.attributes {
+            if let attribute = attribute as? ReactionsMessageAttribute {
+                chosen = attribute.reactions.filter { $0.chosenOrder != nil }.map(\.value)
+            }
+        }
+        let updated: [MessageReaction.Reaction] = chosen.contains(reaction) ? chosen.filter { $0 != reaction } : [reaction]
+        let mapped: [UpdateMessageReaction] = updated.compactMap { value in
+            switch value {
+            case let .builtin(emoji):
+                return .builtin(emoji)
+            case let .custom(fileId):
+                return .custom(fileId: fileId, file: nil)
+            case .stars:
+                // Stars are paid for in the chat's own flow, not with a tap in the feed.
+                return nil
+            }
+        }
+        self.context.engine.messages.setMessageReactions(ids: [message.id], reactions: mapped)
     }
 
     /// Whether a switch of the feed's mode keeps `list` at its top (a switch never scrolls a feed resting at its top
@@ -610,6 +678,17 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             },
             openMessage: { [weak self] messageId in
                 self?.openPost(messageId: messageId)
+            },
+            availableReactions: self.displayMode == .bubbles ? self.availableReactions : nil,
+            wallpaperNode: self.displayMode == .bubbles ? self.wallpaperNode : nil,
+            toggleReaction: { [weak self] message, reaction in
+                self?.toggleReaction(message: message, reaction: reaction)
+            },
+            openComments: { [weak self] messageId in
+                guard let self, let navigationController = self.controller?.navigationController as? NavigationController else {
+                    return
+                }
+                self.context.sharedContext.openChannelPostComments(context: self.context, navigationController: navigationController, messageId: messageId)
             }
         )
     }
@@ -870,6 +949,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.forYouList.accentColor = presentationData.theme.list.itemAccentColor
         self.addedList.accentColor = presentationData.theme.list.itemAccentColor
         self.backgroundColor = presentationData.theme.list.plainBackgroundColor
+        self.wallpaperNode?.update(wallpaper: presentationData.chatWallpaper, animated: false)
         if let (layout, navigationBarHeight) = self.validLayout {
             self.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: .immediate)
         }
@@ -2146,6 +2226,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         self.validLayout = (layout, navigationBarHeight)
+        if let wallpaperNode = self.wallpaperNode {
+            transition.updateFrame(node: wallpaperNode, frame: CGRect(origin: CGPoint(), size: layout.size))
+            wallpaperNode.updateLayout(size: layout.size, displayMode: .aspectFill, transition: transition)
+        }
 
         let geometry = self.updateHeader(layout: layout, transition: ComponentTransition(transition))
 

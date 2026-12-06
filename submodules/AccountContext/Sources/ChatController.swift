@@ -82,6 +82,10 @@ public final class ChatMessageItemAssociatedData: Equatable {
     /// the host showing its own menu on a long press, and its tap recogniser fails on plain text instead of
     /// waiting for a double tap, so the host's tap fires.
     public let hostHandlesGestures: Bool
+    /// A channel post drawn as a bubble among other channels' posts (the News tab's Bubbles mode), as a hashtag
+    /// search's results are: the bubble keeps room for its channel's avatar beside it (the host draws the avatar) and
+    /// heads itself with the channel's name, which a post in its own channel's chat leaves out.
+    public let isFeedBubble: Bool
     public let isParticipant: Bool
     public let invitedOn: Int32?
     
@@ -130,7 +134,8 @@ public final class ChatMessageItemAssociatedData: Equatable {
         hidesAuthorHeader: Bool = false,
         hidesShareButton: Bool = false,
         textLineSpacing: CGFloat? = nil,
-        hostHandlesGestures: Bool = false
+        hostHandlesGestures: Bool = false,
+        isFeedBubble: Bool = false
     ) {
         self.automaticDownloadPeerType = automaticDownloadPeerType
         self.automaticDownloadPeerId = automaticDownloadPeerId
@@ -175,6 +180,7 @@ public final class ChatMessageItemAssociatedData: Equatable {
         self.hidesShareButton = hidesShareButton
         self.textLineSpacing = textLineSpacing
         self.hostHandlesGestures = hostHandlesGestures
+        self.isFeedBubble = isFeedBubble
         self.isParticipant = isParticipant
         self.invitedOn = invitedOn
     }
@@ -295,6 +301,9 @@ public final class ChatMessageItemAssociatedData: Equatable {
             return false
         }
         if lhs.hostHandlesGestures != rhs.hostHandlesGestures {
+            return false
+        }
+        if lhs.isFeedBubble != rhs.isFeedBubble {
             return false
         }
         if lhs.isParticipant != rhs.isParticipant {

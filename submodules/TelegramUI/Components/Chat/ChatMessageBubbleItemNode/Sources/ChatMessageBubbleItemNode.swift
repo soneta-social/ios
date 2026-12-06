@@ -1959,6 +1959,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 if let subject = item.associatedData.subject, case let .customChatContents(contents) = subject, case .hashTagSearch = contents.kind {
                     ignoreNameHiding = true
                 }
+                // A feed bubble is headed by its channel's name even over media (a photo post), as a hashtag search's.
+                if item.associatedData.isFeedBubble {
+                    ignoreNameHiding = true
+                }
                 
                 if bubbleStyle.isBubbleless {
                     // Without bubbles every incoming run is headed by its author, in a chat with a person too.
@@ -2047,6 +2051,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             }
             
             if let subject = item.associatedData.subject, case let .customChatContents(contents) = subject, case .hashTagSearch = contents.kind {
+                hasAvatar = true
+            }
+            // A feed bubble keeps room for its channel's avatar, which the host draws beside it, as a hashtag search does.
+            if item.associatedData.isFeedBubble && incoming {
                 hasAvatar = true
             }
         }

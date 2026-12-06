@@ -2826,10 +2826,24 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return self.makeStandaloneChatMessageItem(context: context, messages: messages, theme: theme, strings: presentationData.strings, wallpaper: presentationData.chatWallpaper, fontSize: presentationData.chatFontSize, chatBubbleCorners: feedCorners, dateTimeFormat: presentationData.dateTimeFormat, nameOrder: presentationData.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: nil, availableReactions: nil, accountPeer: accountPeer, isCentered: false, isPreview: false, isStandalone: true, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil, feedActions: actions, requestUpdate: actions.requestUpdate)
     }
 
+    public func makeChatMessageFeedBubbleItem(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, accountPeer: EnginePeer?, availableReactions: AvailableReactions?, backgroundNode: ASDisplayNode?, actions: ChatMessageFeedItemActions) -> ListViewItem {
+        // The chat's own theme and corners: a tail, and with it the status line (time, views) in the bubble.
+        return self.makeStandaloneChatMessageItem(context: context, messages: messages, theme: presentationData.theme, strings: presentationData.strings, wallpaper: presentationData.chatWallpaper, fontSize: presentationData.chatFontSize, chatBubbleCorners: presentationData.chatBubbleCorners, dateTimeFormat: presentationData.dateTimeFormat, nameOrder: presentationData.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: backgroundNode, availableReactions: availableReactions, accountPeer: accountPeer, isCentered: false, isPreview: false, isStandalone: true, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil, feedActions: actions, feedBubble: true, requestUpdate: actions.requestUpdate)
+    }
+
+    public func openChannelPostComments(context: AccountContext, navigationController: NavigationController, messageId: EngineMessage.Id) {
+        let _ = ChatControllerImpl.openMessageReplies(context: context, navigationController: navigationController, present: { [weak navigationController] controller, arguments in
+            (navigationController?.topViewController as? ViewController)?.present(controller, in: .window(.root), with: arguments)
+        }, messageId: messageId, isChannelPost: true, atMessage: nil, displayModalProgress: true).startStandalone()
+    }
+
     /// The item behind both the preview and the feed bubble; `feedActions` is set for the feed, which draws no
-    /// bubble background or author line and routes its taps to the host.
-    private func makeStandaloneChatMessageItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, feedActions: ChatMessageFeedItemActions?, requestUpdate: (() -> Void)?) -> ListViewItem {
+    /// bubble background or author line and routes its taps to the host, unless `feedBubble`: a feed of bubbles, drawn
+    /// as the chat draws them.
+    private func makeStandaloneChatMessageItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, feedActions: ChatMessageFeedItemActions?, feedBubble: Bool = false, requestUpdate: (() -> Void)?) -> ListViewItem {
         let messages = messages.map { $0._asMessage() }
+        // Without a bubble the feed draws its own author line and background (Expanded); a feed bubble is the chat's.
+        let plainFeed = feedActions != nil && !feedBubble
         let controllerInteraction: ChatControllerInteraction
 
         controllerInteraction = ChatControllerInteraction(
@@ -2850,7 +2864,17 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             openMessageContextMenu: { _, _, _, _, _, _ in },
             openMessageReactionContextMenu: { _, _, _, _ in
             },
-            updateMessageReaction: { _, _, _, _ in },
+            updateMessageReaction: { message, reaction, _, _ in
+                guard let toggleReaction = feedActions?.toggleReaction else {
+                    return
+                }
+                switch reaction {
+                case .default:
+                    toggleReaction(EngineMessage(message), nil)
+                case let .reaction(value):
+                    toggleReaction(EngineMessage(message), value)
+                }
+            },
             activateMessagePinch: { _ in
             },
             openMessageContextActions: { _, _, _, _ in },
@@ -3013,7 +3037,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             },
             openPeerContextMenu: { _, _, _, _, _ in
             },
-            openMessageReplies: { _, _, _ in
+            openMessageReplies: { messageId, _, _ in
+                feedActions?.openComments?(messageId)
             },
             openReplyThreadOriginalMessage: { _ in
             },
@@ -3185,12 +3210,14 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 forceInlineReactions: true,
                 isStandalone: isStandalone,
                 showTextAsPlaceholder: rank != nil,
-                hidesBubbleBackground: feedActions != nil,
-                hidesAuthorHeader: feedActions != nil,
+                hidesBubbleBackground: plainFeed,
+                hidesAuthorHeader: plainFeed,
+                // The row's menu shares a post; a feed bubble has no share arrow beside it either.
                 hidesShareButton: feedActions != nil,
                 // 17 pt on 22 pt lines: the line (20.29 at 17 pt) and 8.45 % of it.
-                textLineSpacing: feedActions != nil ? 0.0845 : nil,
-                hostHandlesGestures: feedActions != nil
+                textLineSpacing: plainFeed ? 0.0845 : nil,
+                hostHandlesGestures: feedActions != nil,
+                isFeedBubble: feedBubble
             ),
             controllerInteraction: controllerInteraction,
             content: content,

@@ -7,6 +7,17 @@ import NavigationBarComponent
 import TelegramUIPreferences
 import NewsFeedSupport
 
+/// The arrows the header's switch shows for `mode`: Bubbles, like Expanded, is a full post, and a tap on the switch takes
+/// both to Compact (`NewsScreenNode.toggleDisplayMode`), so both rest on the inward arrows.
+func newsDisplayModeArrows(_ mode: NewsFeedDisplayMode) -> NewsFeedDisplayMode {
+    switch mode {
+    case .compact:
+        return .compact
+    case .expanded, .bubbles:
+        return .expanded
+    }
+}
+
 /// The header's switch between Compact and Expanded posts, where the "…" button was (the tab bar item's long press
 /// still shows the "…" menu). It shows what a tap does, as its VoiceOver label says: the arrows point outward (Expand)
 /// in Compact and inward (Collapse) in Expanded. A change of mode plays the animation into the new one once:
@@ -41,7 +52,7 @@ final class NewsDisplayModeButtonComponent: Component {
 
     /// The animation that leads into `mode`; it ends on the arrows of the action a tap then takes.
     static func animationName(into mode: NewsFeedDisplayMode) -> String {
-        return newsDisplayModeAnimationName(intoExpanded: mode == .expanded)
+        return newsDisplayModeAnimationName(intoExpanded: newsDisplayModeArrows(mode) == .expanded)
     }
 
     final class View: UIView {
@@ -69,7 +80,7 @@ final class NewsDisplayModeButtonComponent: Component {
             switch mode {
             case .compact:
                 return self.intoCompact.view as? LottieComponent.View
-            case .expanded:
+            case .expanded, .bubbles:
                 return self.intoExpanded.view as? LottieComponent.View
             }
         }
@@ -110,7 +121,7 @@ final class NewsDisplayModeButtonComponent: Component {
             }
 
             let previousMode = self.displayMode
-            let mode = component.displayMode
+            let mode = newsDisplayModeArrows(component.displayMode)
             self.displayMode = mode
             let otherMode: NewsFeedDisplayMode = mode == .expanded ? .compact : .expanded
             guard let shownView = self.animationView(into: mode), let hiddenView = self.animationView(into: otherMode) else {

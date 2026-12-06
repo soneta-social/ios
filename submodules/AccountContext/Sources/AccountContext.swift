@@ -1542,8 +1542,13 @@ public final class ChatMessageFeedItemActions {
     public let textSelection: ChatMessageFeedTextSelection?
     /// A search's query, highlighted in the bubble's text as a chat's in-message search highlights it.
     public let searchTextHighlight: String?
+    /// A tap on one of the bubble's reactions (a feed bubble, `makeChatMessageFeedBubbleItem`): the message and the
+    /// reaction tapped; nil, the default one (a double tap). Nil: the bubble's reactions do nothing.
+    public let toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)?
+    /// A tap on the bubble's comments button: the post whose discussion opens. Nil: the button does nothing.
+    public let openComments: ((EngineMessage.Id) -> Void)?
 
-    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil) {
+    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil) {
         self.openUrl = openUrl
         self.openMessage = openMessage
         self.openPeer = openPeer
@@ -1552,6 +1557,8 @@ public final class ChatMessageFeedItemActions {
         self.requestUpdate = requestUpdate
         self.textSelection = textSelection
         self.searchTextHighlight = searchTextHighlight
+        self.toggleReaction = toggleReaction
+        self.openComments = openComments
     }
 }
 
@@ -1643,6 +1650,13 @@ public protocol SharedAccountContext: AnyObject {
     /// other content, drawn without the bubble's background and author line. The host draws the channel line and the
     /// photos and videos (the item never shows them).
     func makeChatMessageFeedItem(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, accountPeer: EnginePeer?, actions: ChatMessageFeedItemActions) -> ListViewItem
+    /// A channel post as its chat draws it, for a feed of bubbles (the News tab's Bubbles mode): the bubble with its
+    /// tail, background, media, status line (time, views), reactions and comments button, headed by the channel's name
+    /// and keeping room for its avatar, which the host draws (`ChatMessageItemAssociatedData.isFeedBubble`).
+    /// `backgroundNode` is the chat wallpaper the host shows under the bubbles: the buttons' plates are drawn from it.
+    func makeChatMessageFeedBubbleItem(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, accountPeer: EnginePeer?, availableReactions: AvailableReactions?, backgroundNode: ASDisplayNode?, actions: ChatMessageFeedItemActions) -> ListViewItem
+    /// Opens a channel post's comments (its discussion thread), as the comments button under a post in its chat does.
+    func openChannelPostComments(context: AccountContext, navigationController: NavigationController, messageId: EngineMessage.Id)
     func makeChatMessageDateHeaderItem(context: AccountContext, timestamp: Int32, theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder) -> ListViewItemHeader
     func makeChatMessageAvatarHeaderItem(context: AccountContext, timestamp: Int32, peer: EnginePeer, message: EngineMessage, theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder) -> ListViewItemHeader
     func makePeerSharedMediaController(context: AccountContext, peerId: EnginePeer.Id) -> ViewController?

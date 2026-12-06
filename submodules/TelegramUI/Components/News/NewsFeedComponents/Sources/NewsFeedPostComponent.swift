@@ -348,6 +348,8 @@ public final class NewsFeedPostComponent: Component {
         private var thumbnailTravelsWithPhoto = false
         /// The expanded post's content, made when the row first expands and kept while it is expanded.
         private var expandedContentView: NewsExpandedPostContentView?
+        /// A Bubbles row's content (`updateBubbles`), made when the row first shows as a bubble and kept while it does.
+        private var bubbleContentView: NewsBubblePostContentView?
         /// The floating avatars of the runs this row is in (`NewsFloatingAvatarAttachedItem`), told where the
         /// row's gallery is so they keep out of it.
         private var floatingAvatarViews: [NewsFloatingAvatarView] = []
@@ -559,6 +561,9 @@ public final class NewsFeedPostComponent: Component {
 
         /// Whether the expanded content takes `gesture` at `point` (in this row) as its own.
         private func contentOwnsGesture(_ gesture: TapLongTapOrDoubleTapGesture, at point: CGPoint) -> Bool {
+            if let bubbleContentView = self.bubbleContentView, bubbleContentView.superview != nil, bubbleContentView.alpha > 0.0 {
+                return bubbleContentView.ownsGesture(gesture, at: self.convert(point, to: bubbleContentView))
+            }
             guard let expandedContentView = self.expandedContentView, expandedContentView.superview != nil, expandedContentView.alpha > 0.0 else {
                 return false
             }
@@ -884,8 +889,14 @@ public final class NewsFeedPostComponent: Component {
             guard let component = self.component, let first = component.messages.first, !component.isAd else {
                 return nil
             }
-            guard component.displayMode == .expanded else {
+            switch component.displayMode {
+            case .compact:
                 return (first.id, .card)
+            case .bubbles:
+                // The bubble is the whole post, as in the chat.
+                return (first.id, .whole)
+            case .expanded:
+                break
             }
             let isCut = self.expandedContentView.map { $0.superview != nil && $0.hasShowMore } ?? false
             return (first.id, isCut ? .cut : .whole)
@@ -983,7 +994,7 @@ public final class NewsFeedPostComponent: Component {
         /// Whether a press highlights the row: a compact row only. An expanded post is read in place, as a feed of
         /// posts, and its row does not light up under the finger.
         private var highlightsOnPress: Bool {
-            return self.component?.displayMode != .expanded
+            return self.component?.displayMode == .compact
         }
 
         /// As our lists highlight (`ListView`: shown 0.08 s after touch-down unless a scroll starts first;
@@ -1347,6 +1358,74 @@ public final class NewsFeedPostComponent: Component {
         /// The expanded post (Threads/X): the 36 pt avatar, the channel line with the views and time, the bubble's
         /// content and the gallery. The avatar, name, badge and time are the compact row's own views moved into
         /// place, so a switch between the modes morphs them.
+        /// The views a Bubbles row hides: the bubble draws the post whole, with the channel's name, its time and views,
+        /// and the list draws the run's avatar (`NewsBubbleAvatarAttachedItem`).
+        private var bubbleHiddenViews: [UIView] {
+            return [self.text.view, self.thumbnailView, self.videoLabel, self.title.view, self.credibilityIcon.view, self.time.view, self.avatar.view].compactMap { $0 }
+        }
+
+        /// Back from Bubbles: the bubble fades out as the other layout's views fade back in.
+        private func removeBubbleContent(transition: ComponentTransition) {
+            guard let bubbleContentView = self.bubbleContentView else {
+                return
+            }
+            self.bubbleContentView = nil
+            transition.setAlpha(view: bubbleContentView, alpha: 0.0, completion: { [weak bubbleContentView] _ in
+                bubbleContentView?.removeFromSuperview()
+            })
+            // The other layouts show or hide these by frame and `isHidden`, and the avatar by its own rules.
+            for view in [self.title.view, self.credibilityIcon.view, self.time.view, self.avatar.view].compactMap({ $0 }) {
+                transition.setAlpha(view: view, alpha: 1.0)
+            }
+        }
+
+        /// A Bubbles row: the post as its chat draws it (`NewsBubblePostContentView`). A switch into or out of Bubbles
+        /// crossfades the row's content while the list's pass carries its height (no morph: nothing of a bubble travels
+        /// to the other layouts' places).
+        private func updateBubbles(component: NewsFeedPostComponent, content: NewsFeedPostExpandedContent, availableSize: CGSize, timeText: String, transition: ComponentTransition) -> (CGSize, CGRect, NSAttributedString) {
+            let width = availableSize.width
+            if let expandedContentView = self.expandedContentView {
+                self.expandedContentView = nil
+                transition.setAlpha(view: expandedContentView, alpha: 0.0, completion: { [weak expandedContentView] _ in
+                    expandedContentView?.removeFromSuperview()
+                })
+            }
+            // A flight of the own avatar into an expanded run's avatar is over: Bubbles has a run avatar of its own.
+            if self.avatarHandOff != nil {
+                self.avatarHandOff = nil
+                self.avatarFlight += 1
+            }
+            for view in self.floatingAvatarViews {
+                view.isHidden = false
+            }
+            for view in self.bubbleHiddenViews {
+                transition.setAlpha(view: view, alpha: 0.0)
+            }
+            self.placeAdBadge(isAd: false, frame: CGRect(), transition: transition)
+
+            let contentView: NewsBubblePostContentView
+            if let current = self.bubbleContentView {
+                contentView = current
+            } else {
+                contentView = NewsBubblePostContentView(frame: CGRect())
+                contentView.alpha = 0.0
+                self.lensView.insertSubview(contentView, at: 0)
+                self.bubbleContentView = contentView
+                contentView.requestRowLayout = { [weak self] in
+                    self?.state?.updated(transition: .spring(duration: 0.4))
+                }
+            }
+            transition.setAlpha(view: contentView, alpha: 1.0)
+            let height = contentView.update(component: component, content: content, width: width, synchronousLoad: component.loading.isSynchronous)
+            // Never animated, as an expanded row's bubble container: the item inside is turned about its centre.
+            contentView.frame = CGRect(origin: CGPoint(), size: CGSize(width: width, height: height))
+
+            // No separator between bubbles, as in a chat.
+            let separator = CGRect(x: 0.0, y: height, width: 0.0, height: 0.0)
+            let postText = newsPostText(component: component, maxLength: Int(width * 2.0))
+            return (CGSize(width: width, height: height), separator, postText)
+        }
+
         private func updateExpanded(component: NewsFeedPostComponent, content: NewsFeedPostExpandedContent, availableSize: CGSize, timeText: String, transition: ComponentTransition) -> (CGSize, CGRect, NSAttributedString) {
             let metrics = NewsExpandedPostMetrics.self
             let theme = component.theme
@@ -1749,6 +1828,9 @@ public final class NewsFeedPostComponent: Component {
                 travelDuration = value
             }
             switch displayMode {
+            case .bubbles:
+                // Never reached: a switch into or out of Bubbles crossfades (`update`'s `touchesBubbles`).
+                return
             case .expanded:
                 guard let contentView = self.expandedContentView else {
                     return
@@ -1960,7 +2042,9 @@ public final class NewsFeedPostComponent: Component {
 
         func update(component: NewsFeedPostComponent, availableSize: CGSize, state: EmptyComponentState, transition: ComponentTransition) -> CGSize {
             let isFirstUpdate = self.component == nil
-            let morphs = !isFirstUpdate && self.component?.displayMode != component.displayMode && !transition.animation.isImmediate
+            // Into or out of Bubbles nothing travels: the layouts crossfade (`updateBubbles`, `removeBubbleContent`).
+            let touchesBubbles = self.component?.displayMode == .bubbles || component.displayMode == .bubbles
+            let morphs = !isFirstUpdate && self.component?.displayMode != component.displayMode && !transition.animation.isImmediate && !touchesBubbles
             let origin = morphs ? self.morphOrigin() : nil
             self.isMorphing = morphs
             defer {
@@ -1978,9 +2062,13 @@ public final class NewsFeedPostComponent: Component {
             let rowSize: CGSize
             let separatorFrame: CGRect
             let postText: NSAttributedString
-            if component.displayMode == .expanded, let expanded = component.expanded {
+            if component.displayMode == .bubbles, let expanded = component.expanded {
+                (rowSize, separatorFrame, postText) = self.updateBubbles(component: component, content: expanded, availableSize: availableSize, timeText: timeText, transition: transition)
+            } else if component.displayMode == .expanded, let expanded = component.expanded {
+                self.removeBubbleContent(transition: transition)
                 (rowSize, separatorFrame, postText) = self.updateExpanded(component: component, content: expanded, availableSize: availableSize, timeText: timeText, transition: transition)
             } else {
+                self.removeBubbleContent(transition: transition)
                 (rowSize, separatorFrame, postText) = self.updateCompact(component: component, availableSize: availableSize, timeText: timeText, transition: transition)
             }
             if let origin {

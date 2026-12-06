@@ -174,8 +174,14 @@ func newsPostItem(entry: EngineFeedEntry, messages: [EngineMessage.Id: EngineMes
     // gutter avatar does: the list draws it as a run attachment, keyed by the channel.
     var attachedItems: [AnyHashable: CoreListAttachedItem] = [:]
     let displayMode = environment.displayMode
-    if displayMode == .expanded {
+    switch displayMode {
+    case .expanded:
         attachedItems[AnyHashable(peer.id)] = NewsFloatingAvatarAttachedItem(context: environment.context, theme: presentationData.theme, peer: peer, loading: environment.rowLoading)
+    case .bubbles:
+        // As a group chat: one avatar beside a run's last bubble.
+        attachedItems[AnyHashable(peer.id)] = NewsBubbleAvatarAttachedItem(context: environment.context, theme: presentationData.theme, peer: peer, loading: environment.rowLoading)
+    case .compact:
+        break
     }
     return CoreListComponentItem(identity: identity, attachedItems: attachedItems, component: AnyComponent(NewsFeedPostComponent(
         context: environment.context,
@@ -193,7 +199,7 @@ func newsPostItem(entry: EngineFeedEntry, messages: [EngineMessage.Id: EngineMes
         appearTime: environment.feedback?.postAppearTimes[identity],
         swipe: isLeaving ? nil : environment.postSwipe?(peer, messageId, identity),
         displayMode: displayMode,
-        expanded: displayMode == .expanded ? environment.expandedContent?(first, identity) : nil,
+        expanded: displayMode != .compact ? environment.expandedContent?(first, identity) : nil,
         spoilerReveals: environment.spoilerReveals,
         contextMenu: isLeaving ? nil : environment.postContextMenu.map { menu in
             return { row, gesture in

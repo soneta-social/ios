@@ -256,6 +256,25 @@ below Show more is marked once the text is expanded.
   recognizer makes every scroll view's pan wait for it, the gallery's included), otherwise the gallery could never
   be scrolled.
 
+## Bubbles posts (2026-12-06)
+
+A third mode, `NewsFeedDisplayMode.bubbles` (raw value 2; an older build reads it as Compact), shows every post as its
+chat draws it: the "…" menu's third item, on the chat's wallpaper (`NewsScreenNode.wallpaperNode`, faded in with the
+mode). The header's switch maps Bubbles to Expanded's arrows (`newsDisplayModeArrows`) and goes to Compact from it.
+
+- **The row is still `NewsFeedPostComponent`** (`updateBubbles`): it hides the other layouts' views and hosts one chat
+  item (`NewsBubblePostContentView` in a `NewsBubbleSlot`) from `SharedAccountContext.makeChatMessageFeedBubbleItem`, at
+  the row's full width: bubble background, tail, the channel's name, media, status line, reactions and the comments
+  button are the chat's. `ChatMessageItemAssociatedData.isFeedBubble` gives the bubble a group chat's avatar gutter and
+  its author name, as hashtag search does. A reaction's tap (`ChatMessageFeedItemActions.toggleReaction`) sets or
+  clears it (`NewsScreenNode.toggleReaction`; stars are left to the chat), the comments button opens the thread
+  (`openChannelPostComments`).
+- **The avatar** is a bottom-edge floating run attachment (`NewsBubbleAvatarAttachedItem`, 34 pt at x 7, the chat's),
+  keyed by the channel. Row height and avatar geometry: `NewsBubblePostLayout.swift` (NewsFeedSupport, tested).
+- **A switch into or out of Bubbles crossfades**, with no morph (`touchesBubbles` in `update`).
+- **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay.
+- Not yet checked on screen from recorded frames.
+
 ## The feeds fly on the render server; what follows them is recorded (2026-11-20)
 
 Both feeds decelerate with CoreList's keyframe flights (`NewsFeedListView`), which keep going through main-thread

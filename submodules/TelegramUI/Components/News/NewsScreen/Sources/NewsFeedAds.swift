@@ -4,6 +4,7 @@ import Display
 import ComponentFlow
 import AccountContext
 import TelegramCore
+import TelegramUIPreferences
 import CoreList
 import CoreListComponentHost
 import NewsFeedSupport
@@ -49,7 +50,9 @@ func newsAdItem(ad: NewsFeedAd, environment: NewsFeedItemEnvironment, separatorF
     }
     let presentationData = environment.presentationData
     let identity = AnyHashable(NewsAdIdentity(opaqueId: attribute.opaqueId))
-    let displayMode = environment.displayMode
+    // In Bubbles a sponsored post keeps its Expanded row, "Ad ⋮" and its menu: the chat draws an ad as a bubble of its
+    // own, whose actions the feed's bubble does not route, and a post's bubble would lose the badge.
+    let displayMode: NewsFeedDisplayMode = environment.displayMode == .bubbles ? .expanded : environment.displayMode
     var attachedItems: [AnyHashable: CoreListAttachedItem] = [:]
     if displayMode == .expanded {
         // Keyed by the ad, not the sponsor: an ad never joins a channel's run of posts.

@@ -41,6 +41,7 @@ swift_library(
         "//submodules/TextSelectionNode",
         "//submodules/TranslateUI",
         "//submodules/Speak",
+        "//submodules/WallpaperBackgroundNode",
         "//submodules/TelegramUI/Components/Ads/AdsInfoScreen",
         "//submodules/TelegramUI/Components/Ads/AdsReportScreen",
     ],

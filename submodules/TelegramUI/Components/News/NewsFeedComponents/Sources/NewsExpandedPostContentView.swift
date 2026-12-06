@@ -33,8 +33,15 @@ public final class NewsFeedPostExpandedContent {
     public let openMessage: (EngineMessage.Id) -> Void
     /// The post's text can be selected (its long press's card): the selection's menu and actions. Nil in the feed.
     public let textSelection: ChatMessageFeedTextSelection?
+    /// Bubbles only: the reactions the bubble can show and the screen's chat wallpaper node, which the bubble's buttons
+    /// draw their plates from.
+    public let availableReactions: AvailableReactions?
+    public let wallpaperNode: ASDisplayNode?
+    /// Bubbles only: a tap on a reaction (nil, the default one) and on the comments button.
+    public let toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)?
+    public let openComments: ((EngineMessage.Id) -> Void)?
 
-    public init(presentationData: PresentationData, accountPeer: EnginePeer?, isTextExpanded: Bool, toggleTextExpanded: @escaping () -> Void, openUrl: @escaping (String) -> Void, openMedia: @escaping (EngineMessage, EngineMedia?, NewsGalleryTransition?) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, openMessage: @escaping (EngineMessage.Id) -> Void, textSelection: ChatMessageFeedTextSelection? = nil) {
+    public init(presentationData: PresentationData, accountPeer: EnginePeer?, isTextExpanded: Bool, toggleTextExpanded: @escaping () -> Void, openUrl: @escaping (String) -> Void, openMedia: @escaping (EngineMessage, EngineMedia?, NewsGalleryTransition?) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, openMessage: @escaping (EngineMessage.Id) -> Void, textSelection: ChatMessageFeedTextSelection? = nil, availableReactions: AvailableReactions? = nil, wallpaperNode: ASDisplayNode? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil) {
         self.presentationData = presentationData
         self.accountPeer = accountPeer
         self.isTextExpanded = isTextExpanded
@@ -45,6 +52,10 @@ public final class NewsFeedPostExpandedContent {
         self.openInstantPage = openInstantPage
         self.openMessage = openMessage
         self.textSelection = textSelection
+        self.availableReactions = availableReactions
+        self.wallpaperNode = wallpaperNode
+        self.toggleReaction = toggleReaction
+        self.openComments = openComments
     }
 
     static func isEqual(_ lhs: NewsFeedPostExpandedContent?, _ rhs: NewsFeedPostExpandedContent?) -> Bool {
@@ -64,6 +75,9 @@ public final class NewsFeedPostExpandedContent {
             return false
         }
         if (lhs.textSelection == nil) != (rhs.textSelection == nil) {
+            return false
+        }
+        if lhs.availableReactions != rhs.availableReactions || lhs.wallpaperNode !== rhs.wallpaperNode {
             return false
         }
         return true
@@ -127,7 +141,7 @@ private func newsExpandedPostParts(messages: [EngineMessage]) -> (bubble: [Engin
 /// (`newsCollapsedTextEntities`), so the cut is drawn exactly as the start of the whole text. The entities attribute
 /// stays even when no entity is left: what the bubble detects on its own (phone numbers) depends on it, and the cut
 /// must show what the whole text shows.
-private func newsBubbleMessage(_ message: EngineMessage, cutLength: Int?) -> EngineMessage {
+func newsBubbleMessage(_ message: EngineMessage, cutLength: Int?) -> EngineMessage {
     var attributes = message.attributes.filter { attribute in
         // A sponsored post's attribute too: with it the chat draws its own ad (title, button) rather than the post.
         if attribute is ReactionsMessageAttribute || attribute is ReplyThreadMessageAttribute || attribute is AdMessageAttribute {
@@ -422,7 +436,9 @@ private final class NewsHorizontalStripView: UIScrollView {
 }
 
 /// One of the chat's message items in the row: its container (never animated, see `place`) and the item node.
-private final class NewsBubbleSlot {
+/// One chat message item in a row: an expanded row's text and preview bubbles, a Bubbles row's bubble
+/// (`NewsBubblePostContentView`).
+final class NewsBubbleSlot {
     let containerNode = ASDisplayNode()
     private(set) var itemNode: ListViewItemNode?
     /// Where the item's content lies in it, from the last layout.
@@ -538,6 +554,14 @@ private final class NewsBubbleSlot {
             return containerFrame.minY + self.contentBottom
         }
         return containerFrame.minY + self.contentFrame.maxY - metrics.bubbleTextTopInset
+    }
+
+    /// Places the container at `origin` (a Bubbles row: the item as the chat lays it out, its tail and avatar gutter at
+    /// the row's left) and returns the bottom of everything the item draws, in the row. Never animated, as `place`.
+    func place(origin: CGPoint) -> CGFloat {
+        self.containerNode.view.frame = CGRect(origin: origin, size: self.size)
+        self.containerNode.view.isHidden = false
+        return origin.y + max(self.contentBottom, self.contentFrame.maxY)
     }
 
     func hide() {
