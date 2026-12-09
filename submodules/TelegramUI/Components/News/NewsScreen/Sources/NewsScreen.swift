@@ -370,6 +370,27 @@ public final class NewsScreen: ViewController {
                 menu.share()
             })
         })))
+        // Report, as a channel's message menu has it for a reader: not for a channel the user runs (the chat's
+        // `.report` option leaves it out there too). The menu goes first, then the report's sheet, as in the chat.
+        var runsChannel = false
+        if case let .channel(channel) = message.peers[message.id.peerId].flatMap(EnginePeer.init) {
+            runsChannel = channel.flags.contains(.isCreator) || channel.adminRights != nil
+        }
+        if !runsChannel {
+            let reportedIds = menu.messageIds.isEmpty ? [message.id] : menu.messageIds
+            items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuReport, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Report"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] controller, _ in
+                controller?.dismiss(completion: {
+                    guard let self else {
+                        return
+                    }
+                    context.sharedContext.makeContentReportScreen(context: context, subject: .messages(reportedIds), forceDark: false, present: { [weak self] reportController in
+                        self?.push(reportController)
+                    }, completion: {}, requestSelectMessages: nil)
+                })
+            })))
+        }
 
         let rawMessage = message._asMessage()
         // The channel's own choice of reactions is in its full info, which a channel never opened has not loaded: read

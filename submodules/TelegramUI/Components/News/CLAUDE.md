@@ -291,7 +291,8 @@ header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
   allow fail on the server, so the menu loads it first (`fetchAndUpdateCachedPeerData`, at most 2 s). Over 16, the
   panel expands to all of them (`getEmojiContent`, `.reaction(onlyTop: true)`). A chosen reaction goes to
   `toggleReaction`, the stars to `sendOneStar`, their large one to the stars sheet. Below: For you's Interesting and
-  Not Interested, then Copy, Copy Link (a public channel's), Translate and Forward (the post's Share)
+  Not Interested, then Copy, Copy Link (a public channel's), Translate, Forward (the post's Share) and Report (the
+  chat's report sheet, `makeContentReportScreen` for the post's messages; not in a channel the user runs)
   (`NewsScreen.openLiftedPostMenu`). Compact keeps the chat preview.
 - **A post's buttons stand on the wallpaper's plates**, as in a chat: `NewsScreenNode.wallpaperNode` gets the chat's
   bubble theme (`updateBubbleTheme`, at its creation and on a theme change, as `ChatControllerNode` does). Without it

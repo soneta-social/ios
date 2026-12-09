@@ -56,6 +56,8 @@ struct NewsPostMenu {
     /// long press, which for the stars opens their sheet).
     var translate: (() -> Void)? = nil
     var reactionSelected: ((MessageReaction.Reaction, Bool) -> Void)? = nil
+    /// `.lifted` only: the post's messages (an album's all), which its Report reports.
+    var messageIds: [EngineMessage.Id] = []
 }
 
 /// A post's card read by its row's list (`NewsReadMetrics.setPreview`): the card's geometry while the menu is open
@@ -1483,7 +1485,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 } else {
                     self.toggleReaction(message: first, reaction: reaction)
                 }
-            }))
+            }, messageIds: messages.map(\.id).sorted()))
         }
         // The feeds' sponsored posts: a tap opens the ad's link, a long press or its badge its menu.
         var adActions: NewsFeedAdActions?
