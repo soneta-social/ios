@@ -22,6 +22,9 @@ import SideColumnLayout
 import NewsFeedSupport
 import NewsFeedComponents
 import UndoUI
+import PresentationDataUtils
+import AnimatedTextComponent
+import ChatSendStarsScreen
 import Pasteboard
 import TranslateUI
 import Speak
@@ -433,6 +436,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.settingsDisposable?.dispose()
         self.accountPeerDisposable?.dispose()
         self.availableReactionsDisposable?.dispose()
+        self.sendStarsScreenInitialDataDisposable.dispose()
     }
 
     // MARK: Display mode (the header's switch, the "…" menu's Compact / Expanded, the pinch)
@@ -548,6 +552,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         guard let reaction else {
             return
         }
+        if case .stars = reaction {
+            // As in a channel: a tap adds one star, never toggles the others off.
+            self.sendOneStar(message: message)
+            return
+        }
         var chosen: [MessageReaction.Reaction] = []
         for attribute in message.attributes {
             if let attribute = attribute as? ReactionsMessageAttribute {
@@ -562,11 +571,162 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             case let .custom(fileId):
                 return .custom(fileId: fileId, file: nil)
             case .stars:
-                // Stars are paid for in the chat's own flow, not with a tap in the feed.
+                // The paid reaction is not among the ones `setMessageReactions` sets: it stays as it is.
                 return nil
             }
         }
         self.context.engine.messages.setMessageReactions(ids: [message.id], reactions: mapped)
+    }
+
+    // MARK: Stars (a post's paid reaction, as a channel sends it)
+
+    private weak var sendStarsUndoController: UndoOverlayController?
+    private var sendStarsUndoMessageId: EngineMessage.Id?
+    private var sendStarsUndoCount: Int = 0
+    private let sendStarsScreenInitialDataDisposable = MetaDisposable()
+
+    /// A tap on the stars reaction: one star, as in the channel (`ChatController`'s quick reaction): a channel that
+    /// turned paid reactions off says so, a balance under one star opens the purchase screen, and a sent star is
+    /// pending for a few seconds behind the undo toast, which counts the stars sent in a row.
+    private func sendOneStar(message: EngineMessage) {
+        guard let starsContext = self.context.starsContext else {
+            return
+        }
+        let peerId = message.id.peerId
+        HapticFeedback().tap()
+        let _ = (combineLatest(
+            starsContext.state,
+            self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.ReactionSettings(id: peerId))
+        )
+        |> take(1)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] state, reactionSettings in
+            guard let self, let balance = state?.balance else {
+                return
+            }
+            if self.presentStarsReactionsDisabledIfNeeded(message: message, reactionSettings: reactionSettings) {
+                return
+            }
+            if balance < StarsAmount(value: 1, nanos: 0) {
+                let _ = (self.context.engine.payments.starsTopUpOptions()
+                |> take(1)
+                |> deliverOnMainQueue).startStandalone(next: { [weak self] options in
+                    guard let self, let starsContext = self.context.starsContext else {
+                        return
+                    }
+                    let purchaseScreen = self.context.sharedContext.makeStarsPurchaseScreen(context: self.context, starsContext: starsContext, options: options, purpose: .reactions(peerId: peerId, requiredStars: 1), targetPeerId: nil, customTheme: nil, completion: { _ in })
+                    self.controller?.push(purchaseScreen)
+                })
+                return
+            }
+            let _ = (self.context.engine.messages.sendStarsReaction(id: message.id, count: 1, privacy: nil)
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] privacy in
+                self?.displayOrUpdateSendStarsUndo(messageId: message.id, count: 1, privacy: privacy)
+            })
+        })
+    }
+
+    /// A long press on the stars reaction: the send-stars sheet, as the channel opens it. A pending star goes first.
+    private func openSendStarsScreen(message: EngineMessage) {
+        if let current = self.sendStarsUndoController {
+            self.sendStarsUndoController = nil
+            current.dismiss()
+        }
+        self.context.engine.messages.forceSendPendingSendStarsReaction(id: message.id)
+        let peerId = message.id.peerId
+        let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.ReactionSettings(id: peerId))
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] reactionSettings in
+            guard let self else {
+                return
+            }
+            var topPeers: [ReactionsMessageAttribute.TopPeer] = []
+            for attribute in message.attributes {
+                if let attribute = attribute as? ReactionsMessageAttribute {
+                    topPeers = attribute.topPeers
+                }
+            }
+            self.sendStarsScreenInitialDataDisposable.set((ChatSendStarsScreen.initialData(context: self.context, peerId: peerId, reactSubject: .message(message.id), topPeers: topPeers, completion: { [weak self] amount, privacy, _, _ in
+                guard let self, amount > 0 else {
+                    return
+                }
+                if self.presentStarsReactionsDisabledIfNeeded(message: message, reactionSettings: reactionSettings) {
+                    return
+                }
+                let _ = self.context.engine.messages.sendStarsReaction(id: message.id, count: Int(amount), privacy: privacy).startStandalone()
+                self.displayOrUpdateSendStarsUndo(messageId: message.id, count: Int(amount), privacy: privacy)
+            })
+            |> deliverOnMainQueue).start(next: { [weak self] initialData in
+                guard let self, let initialData else {
+                    return
+                }
+                HapticFeedback().tap()
+                self.controller?.push(ChatSendStarsScreen(context: self.context, initialData: initialData))
+            }))
+        })
+    }
+
+    private func presentStarsReactionsDisabledIfNeeded(message: EngineMessage, reactionSettings: EnginePeerCachedInfoItem<PeerReactionSettings>) -> Bool {
+        guard case let .known(reactionSettings) = reactionSettings, let starsAllowed = reactionSettings.starsAllowed, !starsAllowed else {
+            return false
+        }
+        if let peer = message.peers[message.id.peerId] {
+            let presentationData = self.presentationData
+            self.controller?.present(textAlertController(context: self.context, title: nil, text: presentationData.strings.Chat_ToastStarsReactionsDisabled(EnginePeer(peer).compactDisplayTitle).string, actions: [
+                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_OK, action: {})
+            ]), in: .window(.root))
+        }
+        return true
+    }
+
+    /// The channel's toast for sent stars (`ChatController.displayOrUpdateSendStarsUndo`): the stars sent in a row to
+    /// one post add up in one toast, whose Undo cancels the pending ones.
+    private func displayOrUpdateSendStarsUndo(messageId: EngineMessage.Id, count: Int, privacy: TelegramPaidReactionPrivacy) {
+        var privacyPeer: Signal<EnginePeer?, NoError> = .single(nil)
+        if case let .peer(id) = privacy {
+            privacyPeer = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: id))
+        }
+        let _ = (privacyPeer
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] privacyPeer in
+            guard let self else {
+                return
+            }
+            if self.sendStarsUndoMessageId != messageId, let current = self.sendStarsUndoController {
+                self.sendStarsUndoController = nil
+                current.dismiss()
+            }
+            if self.sendStarsUndoController != nil {
+                self.sendStarsUndoCount += count
+            } else {
+                self.sendStarsUndoCount = count
+            }
+            let strings = self.presentationData.strings
+            let total = self.sendStarsUndoCount
+            let title: String
+            if case .anonymous = privacy {
+                title = strings.Chat_ToastStarsSent_AnonymousTitle(Int32(total))
+            } else if case .peer = privacy, let privacyPeer {
+                title = strings.Chat_ToastStarsSent_TitleChannel(Int32(total)).replacingOccurrences(of: "{name}", with: privacyPeer.compactDisplayTitle)
+            } else {
+                title = strings.Chat_ToastStarsSent_Title(Int32(total))
+            }
+            let textItems = AnimatedTextComponent.extractAnimatedTextString(string: strings.Chat_ToastStarsSent_Text("", ""), id: "text", mapping: [
+                0: .number(total, minDigits: 1),
+                1: .text(strings.Chat_ToastStarsSent_TextStarAmount(Int32(total)))
+            ])
+            self.sendStarsUndoMessageId = messageId
+            let content: UndoOverlayContent = .starsSent(context: self.context, title: title, text: textItems, hasUndo: true)
+            if let current = self.sendStarsUndoController {
+                current.content = content
+            } else {
+                let controller = UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: false, position: .top, action: { [weak self] action in
+                    if case .undo = action {
+                        self?.context.engine.messages.cancelPendingSendStarsReaction(id: messageId)
+                    }
+                    return false
+                })
+                self.sendStarsUndoController = controller
+                self.controller?.present(controller, in: .current)
+            }
+        })
     }
 
     /// Whether a switch of the feed's mode keeps `list` at its top (a switch never scrolls a feed resting at its top
@@ -693,6 +853,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     return
                 }
                 self.context.sharedContext.openChannelPostComments(context: self.context, navigationController: navigationController, messageId: messageId)
+            },
+            openStarsReaction: { [weak self] message in
+                self?.openSendStarsScreen(message: message)
             }
         )
     }

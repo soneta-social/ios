@@ -273,8 +273,14 @@ header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
   the row's full width: bubble background, tail, the channel's name, media, status line, reactions and the comments
   button are the chat's. `ChatMessageItemAssociatedData.isFeedBubble` gives the bubble a group chat's avatar gutter and
   its author name, as hashtag search does. A reaction's tap (`ChatMessageFeedItemActions.toggleReaction`) sets or
-  clears it (`NewsScreenNode.toggleReaction`; stars are left to the chat), the comments button opens the thread
-  (`openChannelPostComments`).
+  clears it (`NewsScreenNode.toggleReaction`), the comments button opens the thread (`openChannelPostComments`).
+  **The paid (stars) reaction works as in a channel** (2026-12-09): a tap sends one star (`sendOneStar`: the channel's
+  stars-off alert, the purchase screen under one star, the pending star's undo toast adding up stars sent in a row), a
+  long press opens `ChatSendStarsScreen` (`ChatMessageFeedItemActions.openStarsReaction`, from the bubble's
+  `openMessageReactionContextMenu`). The long press reaches the button because the bubble claims it
+  (`ChatMessageBubbleItemNode.ownsGesture`, called by the feed only); otherwise the row's post menu took it. Not done:
+  the chat's flying-star animation onto the button. Before 2026-12-09 a tap on the stars cleared the user's other
+  reactions (`setMessageReactions` with the stars dropped).
 - **A post's buttons stand on the wallpaper's plates**, as in a chat: `NewsScreenNode.wallpaperNode` gets the chat's
   bubble theme (`updateBubbleTheme`, at its creation and on a theme change, as `ChatControllerNode` does). Without it
   `hasBubbleBackground` is false, `makeFreeBackground` gives nothing and only the buttons' white titles showed.

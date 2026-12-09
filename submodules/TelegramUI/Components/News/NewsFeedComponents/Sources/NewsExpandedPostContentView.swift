@@ -40,8 +40,10 @@ public final class NewsFeedPostExpandedContent {
     /// Bubbles only: a tap on a reaction (nil, the default one) and on the comments button.
     public let toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)?
     public let openComments: ((EngineMessage.Id) -> Void)?
+    /// A long press on a bubble's stars reaction (`ChatMessageFeedItemActions.openStarsReaction`).
+    public let openStarsReaction: ((EngineMessage) -> Void)?
 
-    public init(presentationData: PresentationData, accountPeer: EnginePeer?, isTextExpanded: Bool, toggleTextExpanded: @escaping () -> Void, openUrl: @escaping (String) -> Void, openMedia: @escaping (EngineMessage, EngineMedia?, NewsGalleryTransition?) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, openMessage: @escaping (EngineMessage.Id) -> Void, textSelection: ChatMessageFeedTextSelection? = nil, availableReactions: AvailableReactions? = nil, wallpaperNode: ASDisplayNode? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil) {
+    public init(presentationData: PresentationData, accountPeer: EnginePeer?, isTextExpanded: Bool, toggleTextExpanded: @escaping () -> Void, openUrl: @escaping (String) -> Void, openMedia: @escaping (EngineMessage, EngineMedia?, NewsGalleryTransition?) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, openMessage: @escaping (EngineMessage.Id) -> Void, textSelection: ChatMessageFeedTextSelection? = nil, availableReactions: AvailableReactions? = nil, wallpaperNode: ASDisplayNode? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil, openStarsReaction: ((EngineMessage) -> Void)? = nil) {
         self.presentationData = presentationData
         self.accountPeer = accountPeer
         self.isTextExpanded = isTextExpanded
@@ -56,6 +58,7 @@ public final class NewsFeedPostExpandedContent {
         self.wallpaperNode = wallpaperNode
         self.toggleReaction = toggleReaction
         self.openComments = openComments
+        self.openStarsReaction = openStarsReaction
     }
 
     static func isEqual(_ lhs: NewsFeedPostExpandedContent?, _ rhs: NewsFeedPostExpandedContent?) -> Bool {
