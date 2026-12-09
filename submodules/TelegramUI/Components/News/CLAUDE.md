@@ -279,7 +279,14 @@ header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
   long press opens `ChatSendStarsScreen` (`ChatMessageFeedItemActions.openStarsReaction`, from the bubble's
   `openMessageReactionContextMenu`). The long press reaches the button because the bubble claims it
   (`ChatMessageBubbleItemNode.ownsGesture`, called by the feed only); otherwise the row's post menu took it. Not done:
-  the chat's flying-star animation onto the button. Before 2026-12-09 a tap on the stars cleared the user's other
+  the chat's flying-star animation onto the button.
+- **A bubble's long press is a channel message's menu** (2026-12-09), with no preview: the bubble lifts in place over
+  the blur (`NewsPostMenu.Preview.lifted`, `NewsPostLiftedContentSource` on the row's `contextContentView`; the row's
+  `liftsBubbleInPlace` skips the card, scale and corners of the other modes' lift), the channel's reactions above it
+  (`peerMessageAllowedReactions` / `topMessageReactions`, as the chat reads them; a chosen one goes to
+  `toggleReaction`, the stars to `sendOneStar`, their large one to the stars sheet), and below For you's Interesting
+  and Not Interested, then Copy, Copy Link (a public channel's), Translate and Forward (the post's Share)
+  (`NewsScreen.openLiftedPostMenu`). Compact keeps the chat preview; the card stays for the long press of nothing now. Before 2026-12-09 a tap on the stars cleared the user's other
   reactions (`setMessageReactions` with the stars dropped).
 - **A post's buttons stand on the wallpaper's plates**, as in a chat: `NewsScreenNode.wallpaperNode` gets the chat's
   bubble theme (`updateBubbleTheme`, at its creation and on a theme change, as `ChatControllerNode` does). Without it

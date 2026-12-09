@@ -423,8 +423,11 @@ public final class NewsFeedPostComponent: Component {
                     self.highlightTimer?.invalidate()
                     self.highlightTimer = nil
                     self.setHighlighted(false, animated: false)
-                    // Lifted, the content is scaled down to leave 16 pt at each side: scaled, never laid out narrower.
-                    transition.updateTransformScale(layer: self.contentView.layer, scale: View.extractedScale(width: self.bounds.width))
+                    // Lifted, the content is scaled down to leave 16 pt at each side: scaled, never laid out narrower. A
+                    // bubble lifts as a chat's message does: in place, at full size.
+                    if !self.liftsBubbleInPlace {
+                        transition.updateTransformScale(layer: self.contentView.layer, scale: View.extractedScale(width: self.bounds.width))
+                    }
                     self.updateExtractedAppearance(transition: transition)
                 } else {
                     // The menu carries the content back in 0.2 s, ease in-out, and fades its dim over the same 0.2 s
@@ -601,6 +604,15 @@ public final class NewsFeedPostComponent: Component {
             self.contextSourceView.contextGesture?.cancel()
         }
 
+        /// Whether the row's long press lifts its content as a chat's message menu lifts the message (Bubbles, the
+        /// menu of 2026-12-09): no card, no scale, no corners; the menu's screen opens it with `contextContentView`.
+        public var liftsBubbleInPlace: Bool {
+            guard let component = self.component, !component.isPreview, let bubbleContentView = self.bubbleContentView else {
+                return false
+            }
+            return component.displayMode == .bubbles && bubbleContentView.superview != nil
+        }
+
         /// The scale of the lifted content: 16 pt clear at each side of the row's width.
         private static func extractedScale(width: CGFloat) -> CGFloat {
             return width > 32.0 ? (width - 32.0) / width : 1.0
@@ -614,7 +626,8 @@ public final class NewsFeedPostComponent: Component {
             defer {
                 self.updateFloatingAvatarVisibility()
             }
-            guard let component = self.component else {
+            // A bubble is lifted bare, on the menu's blur, as a chat's message is.
+            guard let component = self.component, !self.liftsBubbleInPlace else {
                 return
             }
             let layer = self.contentView.layer

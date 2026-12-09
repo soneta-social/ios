@@ -38,6 +38,9 @@ struct NewsPostMenu {
         case chat(peer: EnginePeer, messageId: EngineMessage.Id)
         /// An expanded row: the post whole on a card (`NewsPostPreviewController`).
         case card(NewsFeedPostComponent)
+        /// A bubble (Bubbles): the bubble itself lifted in place with the reactions above and the post's actions
+        /// below, as a channel's message menu (the menu of 2026-12-09).
+        case lifted(EngineMessage)
     }
 
     let preview: Preview
@@ -49,6 +52,10 @@ struct NewsPostMenu {
     let openedFromPreview: () -> Void
     /// The card's read (`.card` only): reading in the card counts toward the post's read.
     let cardRead: NewsPostCardRead?
+    /// `.lifted` only: a channel message menu's Translate, and a reaction chosen above it (true: the large one, a
+    /// long press, which for the stars opens their sheet).
+    var translate: (() -> Void)? = nil
+    var reactionSelected: ((MessageReaction.Reaction, Bool) -> Void)? = nil
 }
 
 /// A post's card read by its row's list (`NewsReadMetrics.setPreview`): the card's geometry while the menu is open
@@ -1427,7 +1434,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
             let preview: NewsPostMenu.Preview
             var cardRead: NewsPostCardRead?
-            if self.displayMode == .expanded, let card = self.previewCard(peer: peer, messages: messages) {
+            if row.liftsBubbleInPlace {
+                preview = .lifted(first)
+            } else if self.displayMode == .expanded, let card = self.previewCard(peer: peer, messages: messages) {
                 preview = .card(card)
                 // The card is the post's read while the menu is open, in the list the row is in.
                 cardRead = NewsPostCardRead(update: { [weak list] geometry in
@@ -1459,7 +1468,22 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     return
                 }
                 self.feedEvents.report(self.feedAction(.openPost, messageId: first.id, analytics: analytics))
-            }, cardRead: cardRead))
+            }, cardRead: cardRead, translate: first.text.isEmpty ? nil : { [weak self] in
+                self?.openTranslation(text: first.text, entities: first.textEntitiesAttribute?.entities ?? [], canCopy: !first._asMessage().isCopyProtected())
+            }, reactionSelected: { [weak self] reaction, isLarge in
+                guard let self else {
+                    return
+                }
+                if case .stars = reaction {
+                    if isLarge {
+                        self.openSendStarsScreen(message: first)
+                    } else {
+                        self.sendOneStar(message: first)
+                    }
+                } else {
+                    self.toggleReaction(message: first, reaction: reaction)
+                }
+            }))
         }
         // The feeds' sponsored posts: a tap opens the ad's link, a long press or its badge its menu.
         var adActions: NewsFeedAdActions?
