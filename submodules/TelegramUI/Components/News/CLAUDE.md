@@ -273,6 +273,13 @@ mode). The header's switch maps Bubbles to Expanded's arrows (`newsDisplayModeAr
   keyed by the channel. Row height and avatar geometry: `NewsBubblePostLayout.swift` (NewsFeedSupport, tested).
 - **A switch into or out of Bubbles crossfades**, with no morph (`touchesBubbles` in `update`).
 - **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay.
+- **A long post is cut, as in Expanded** (2026-12-09): the same `newsCollapsedCut` and line limit, at the bubble's
+  text width (`newsBubbleTextWidth`: a broadcast channel's full-width bubble without the share button, the chat's
+  insets), on the same `expandedTextPosts`. Show more is part of the bubble's text: after the cut's … and a line break,
+  a text link to `newsBubbleShowMoreUrl`, which the bubble's `openUrl` turns into `toggleTextExpanded`; the row's
+  `open()` shows the rest too, and `textExpansionGrowth` / `readMetricsSubject` report the cut. A link preview, media
+  and reactions stay where the chat draws them; the rest of the text appears with the row's height on the pass's
+  spring, with no reveal of its own.
 - Not yet checked on screen from recorded frames.
 
 ## The feeds fly on the render server; what follows them is recorded (2026-11-20)

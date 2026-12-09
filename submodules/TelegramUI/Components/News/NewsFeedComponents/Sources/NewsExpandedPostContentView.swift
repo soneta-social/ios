@@ -178,7 +178,7 @@ private func newsCollapsedMessageParts(_ message: EngineMessage, cutLength: Int)
 /// with its entities in the fonts the bubble draws it in (New York when picked), and without what would give a line a range that does not index
 /// `message.text`: no strings, so a formatted date is not substituted, and no code block colours, so a code block gets
 /// no title line.
-private func newsCollapsedCut(_ message: EngineMessage, presentationData: PresentationData, width: CGFloat) -> (length: Int, hiddenHeight: CGFloat)? {
+func newsCollapsedCut(_ message: EngineMessage, presentationData: PresentationData, width: CGFloat) -> (length: Int, hiddenHeight: CGFloat)? {
     let fonts = ChatPresentationData(presentationData: presentationData)
     let bodyFonts = fonts.messageBodyFonts
     let text = message.text as NSString

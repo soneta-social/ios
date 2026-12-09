@@ -21,4 +21,10 @@ final class NewsBubblePostLayoutTests: XCTestCase {
         XCTAssertEqual(frame.minX, 7.0)
         XCTAssertEqual(frame.width, 34.0)
     }
+
+    func testTextWidthIsTheChats() {
+        // 402 pt (iPhone 18 Pro): a link-preview post's bubble on screen draws its text about 321 pt wide.
+        XCTAssertEqual(newsBubbleTextWidth(width: 402.0), 324.0)
+        XCTAssertEqual(newsBubbleTextWidth(width: 375.0), 297.0)
+    }
 }

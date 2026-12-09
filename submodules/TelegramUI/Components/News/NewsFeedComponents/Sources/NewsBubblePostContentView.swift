@@ -4,8 +4,30 @@ import AsyncDisplayKit
 import Display
 import AccountContext
 import TelegramCore
+import TelegramPresentationData
 import ChatMessageItemView
 import NewsFeedSupport
+
+/// The link a cut Bubbles post's Show more carries: its tap shows the rest instead of opening anything.
+private let newsBubbleShowMoreUrl = "tg-news-bubble://show-more"
+
+/// A cut post's message for its bubble: the text's first `cutLength` UTF-16 units and …, with the entities over the
+/// kept text (`newsCollapsedTextEntities`, so the cut is drawn as the start of the whole text), then Show more on a line
+/// of its own as a link (`newsBubbleShowMoreUrl`). Its reactions, views and thread stay: the bubble draws them as in
+/// the chat, unlike Expanded's `newsBubbleMessage`.
+private func newsBubbleCutMessage(_ message: EngineMessage, cutLength: Int, showMore: String) -> EngineMessage {
+    let text = message.text as NSString
+    let kept = text.substring(to: min(cutLength, text.length)) + "…\n"
+    let showMoreRange = (kept as NSString).length ..< (kept as NSString).length + (showMore as NSString).length
+    var attributes = message.attributes
+    let showMoreEntity = MessageTextEntity(range: showMoreRange, type: .TextUrl(url: newsBubbleShowMoreUrl))
+    if let index = attributes.firstIndex(where: { $0 is TextEntitiesMessageAttribute }), let entities = (attributes[index] as? TextEntitiesMessageAttribute)?.entities {
+        attributes[index] = TextEntitiesMessageAttribute(entities: newsCollapsedTextEntities(entities, text: text, length: cutLength) + [showMoreEntity])
+    } else {
+        attributes.append(TextEntitiesMessageAttribute(entities: [showMoreEntity]))
+    }
+    return EngineMessage(message._asMessage().withUpdatedText(kept + showMore).withUpdatedAttributes(attributes))
+}
 
 /// A Bubbles row's content (`NewsFeedDisplayMode.bubbles`): the post as its chat draws it, one chat message item
 /// (`SharedAccountContext.makeChatMessageFeedBubbleItem`) at the row's left edge, so its tail and the room it keeps for
@@ -14,6 +36,14 @@ import NewsFeedSupport
 final class NewsBubblePostContentView: UIView {
     private let slot = NewsBubbleSlot()
     private var isRelayoutScheduled = false
+    /// `newsCollapsedCut` of the post's text, measured again only when the text, its entities, the width, the font size
+    /// or the face change (as Expanded's `collapsedCut`).
+    private var cutCache: (id: EngineMessage.Id, text: String, entities: [MessageTextEntity], width: CGFloat, fontSize: CGFloat, serif: Bool, cut: (length: Int, hiddenHeight: CGFloat)?)?
+
+    /// Whether the post is cut, with Show more at the end of its bubble's text.
+    private(set) var hasShowMore = false
+    /// How much taller the post grows on Show more (`NewsFeedPostComponent.textExpansionGrowth`).
+    private(set) var textExpansionGrowth: CGFloat = 0.0
 
     /// The bubble asked for a layout its size does not hold (a quote toggled, a widget grown): the row lays itself
     /// out again, its height being the list's.
@@ -59,22 +89,49 @@ final class NewsBubblePostContentView: UIView {
         return self.slot.transitionNode(id: id, media: media)
     }
 
+    private func collapsedCut(of message: EngineMessage, presentationData: PresentationData, width: CGFloat) -> (length: Int, hiddenHeight: CGFloat)? {
+        let entities = message.attributes.compactMap({ $0 as? TextEntitiesMessageAttribute }).first?.entities ?? []
+        let fontSize = presentationData.chatFontSize.baseDisplaySize
+        let serif = presentationData.chatBubbleCorners.serifMessageText
+        if let cache = self.cutCache, cache.id == message.id, cache.text == message.text, cache.entities == entities, cache.width == width, cache.fontSize == fontSize, cache.serif == serif {
+            return cache.cut
+        }
+        let cut = newsCollapsedCut(message, presentationData: presentationData, width: width)
+        self.cutCache = (message.id, message.text, entities, width, fontSize, serif, cut)
+        return cut
+    }
+
     /// Lays the bubble out at the row's width and returns the row's height (`newsBubbleRowHeight`).
     func update(component: NewsFeedPostComponent, content: NewsFeedPostExpandedContent, width: CGFloat, synchronousLoad: Bool) -> CGFloat {
         let context = component.context
         // A sponsored post's ad attribute goes, as in Expanded: with it the chat draws its own ad instead of the post.
         // The reactions and the comments thread stay: the bubble draws them as in the chat.
-        let messages = component.messages.map { message -> EngineMessage in
+        var messages = component.messages.map { message -> EngineMessage in
             guard message.adAttribute != nil else {
                 return message
             }
             return EngineMessage(message._asMessage().withUpdatedAttributes(message.attributes.filter { !($0 is AdMessageAttribute) }))
         }
+        // A long post is cut to its first lines until Show more, as in Expanded (`newsCollapsedCut`, the same limit),
+        // at the bubble's text width; Show more ends the bubble's text.
+        var cut: (length: Int, hiddenHeight: CGFloat)?
+        if !content.isTextExpanded, let textIndex = messages.firstIndex(where: { !$0.text.isEmpty }) {
+            cut = self.collapsedCut(of: messages[textIndex], presentationData: content.presentationData, width: newsBubbleTextWidth(width: width))
+            if let cut {
+                messages[textIndex] = newsBubbleCutMessage(messages[textIndex], cutLength: cut.length, showMore: component.strings.News_ShowMore)
+            }
+        }
+        self.hasShowMore = cut != nil
+        self.textExpansionGrowth = cut?.hiddenHeight ?? 0.0
         guard !messages.isEmpty else {
             self.slot.hide()
             return newsBubbleRowHeight(contentBottom: 0.0)
         }
         let actions = ChatMessageFeedItemActions(openUrl: { url in
+            if url == newsBubbleShowMoreUrl {
+                content.toggleTextExpanded()
+                return
+            }
             content.openUrl(url)
         }, openMessage: { message in
             // As Expanded's bubble: the screen opens the message's media, the viewer zooming from the bubble's node

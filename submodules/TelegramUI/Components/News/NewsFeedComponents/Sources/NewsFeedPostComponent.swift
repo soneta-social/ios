@@ -880,6 +880,10 @@ public final class NewsFeedPostComponent: Component {
                 content.toggleTextExpanded()
                 return
             }
+            if let content = self.component?.expanded, let contentView = self.bubbleContentView, contentView.superview != nil, contentView.hasShowMore {
+                content.toggleTextExpanded()
+                return
+            }
             self.component?.action()
         }
 
@@ -893,8 +897,9 @@ public final class NewsFeedPostComponent: Component {
             case .compact:
                 return (first.id, .card)
             case .bubbles:
-                // The bubble is the whole post, as in the chat.
-                return (first.id, .whole)
+                // The bubble is the whole post, as in the chat, unless a long post's is cut before Show more.
+                let isCut = self.bubbleContentView.map { $0.superview != nil && $0.hasShowMore } ?? false
+                return (first.id, isCut ? .cut : .whole)
             case .expanded:
                 break
             }
@@ -905,6 +910,9 @@ public final class NewsFeedPostComponent: Component {
         /// How much taller this post grows once Show more is tapped, for the list to keep the rows under it loaded while
         /// they slide down. nil when it is not cut.
         public var textExpansionGrowth: CGFloat? {
+            if let contentView = self.bubbleContentView, contentView.superview != nil, contentView.hasShowMore {
+                return contentView.textExpansionGrowth
+            }
             guard let contentView = self.expandedContentView, contentView.superview != nil, contentView.hasShowMore else {
                 return nil
             }

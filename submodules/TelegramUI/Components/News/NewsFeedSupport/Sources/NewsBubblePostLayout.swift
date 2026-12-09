@@ -16,6 +16,16 @@ public enum NewsBubblePostMetrics {
     public static let topSpacing: CGFloat = 4.0
 }
 
+/// The widest a Bubbles post's text is laid out at, in a row `width` wide: the chat's for a broadcast channel's post,
+/// whose bubble may take the full width (`allowFullWidth` in `ChatMessageBubbleItemNode`), with the feed's share button
+/// hidden (`hidesShareButton`: 3 pt off instead of 45), less 3 pt edge insets three times, the 6 pt content inset and
+/// the 38 pt avatar inset; then the text's 11 pt insets each side (`ChatMessageTextBubbleContentNode`). A long post is
+/// cut at this width (`NewsBubblePostContentView`), so its cut ends where the bubble wraps it.
+public func newsBubbleTextWidth(width: CGFloat) -> CGFloat {
+    let content = floor(width - 3.0 - 3.0 * 3.0 - 6.0 - 38.0)
+    return max(1.0, content - 22.0)
+}
+
 /// The row's height: the bubble item's content bottom (`ChatMessageItemView.contentBottom()`, the buttons under the
 /// bubble included) and the spacing under it. Never less than the avatar needs, so a run's avatar on the last row never
 /// reaches above a short single-line bubble's row.
