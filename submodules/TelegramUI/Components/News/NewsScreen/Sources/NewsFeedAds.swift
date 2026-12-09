@@ -84,6 +84,8 @@ func newsAdItem(ad: NewsFeedAd, environment: NewsFeedItemEnvironment, separatorF
                 actions.menu(.badge(view), ad)
             }
         },
+        // On the chat's wallpaper the Expanded row stands on a card in the incoming bubble's colour.
+        drawsBubbleCard: environment.displayMode == .bubbles,
         action: {
             actions?.open(ad)
         }

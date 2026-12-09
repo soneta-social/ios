@@ -2,31 +2,53 @@ import Foundation
 import UIKit
 import Display
 import ComponentFlow
+import ComponentDisplayAdapters
 import AccountContext
 import TelegramCore
 import TelegramPresentationData
 import EmojiStatusComponent
 import MultilineTextComponent
+import NewsFeedSupport
+
+/// A chip's colours on the chat's wallpaper (Bubbles): as the button of the empty chat's panel (`ChatEmptyNode`), a 12 %
+/// black (white in a dark theme) plate under the service text colour; selected, the service text colour's plate under
+/// dark text.
+public struct NewsInterestChipServiceColors: Equatable {
+    public let text: UIColor
+    public let fill: UIColor
+    public let selectedText: UIColor
+    public let selectedFill: UIColor
+
+    public init(theme: PresentationTheme, wallpaper: TelegramWallpaper) {
+        let service = serviceMessageColorComponents(theme: theme, wallpaper: wallpaper)
+        self.text = service.primaryText
+        self.fill = theme.overallDarkAppearance ? UIColor(rgb: 0xffffff, alpha: 0.12) : UIColor(rgb: 0x000000, alpha: 0.12)
+        self.selectedText = UIColor(rgb: 0x000000, alpha: 0.85)
+        self.selectedFill = service.primaryText
+    }
+}
 
 /// One category chip: emoji (or custom emoji) and title on an accent tint; filled accent when selected. The design of
-/// 2026-11-27: 30 pt tall, 13 pt semibold titles.
+/// 2026-11-27: 30 pt tall, 13 pt semibold titles. On the chat's wallpaper it takes `serviceColors`.
 public final class NewsInterestChipComponent: Component {
     public let context: AccountContext
     public let theme: PresentationTheme
     public let category: EngineInterestCategory
     public let isSelected: Bool
+    public let serviceColors: NewsInterestChipServiceColors?
     public let action: () -> Void
 
-    public init(context: AccountContext, theme: PresentationTheme, category: EngineInterestCategory, isSelected: Bool, action: @escaping () -> Void) {
+    public init(context: AccountContext, theme: PresentationTheme, category: EngineInterestCategory, isSelected: Bool, serviceColors: NewsInterestChipServiceColors? = nil, action: @escaping () -> Void) {
         self.context = context
         self.theme = theme
         self.category = category
         self.isSelected = isSelected
+        self.serviceColors = serviceColors
         self.action = action
     }
 
     public static func ==(lhs: NewsInterestChipComponent, rhs: NewsInterestChipComponent) -> Bool {
-        return lhs.context === rhs.context && lhs.theme === rhs.theme && lhs.category == rhs.category && lhs.isSelected == rhs.isSelected
+        return lhs.context === rhs.context && lhs.theme === rhs.theme && lhs.category == rhs.category && lhs.isSelected == rhs.isSelected && lhs.serviceColors == rhs.serviceColors
     }
 
     public final class View: UIView {
@@ -69,8 +91,14 @@ public final class NewsInterestChipComponent: Component {
             let emojiSize: CGFloat = 20.0
             let emojiSpacing: CGFloat = 5.0
 
-            let textColor = component.isSelected ? theme.list.itemCheckColors.foregroundColor : theme.list.itemAccentColor
-            self.backgroundLayer.backgroundColor = (component.isSelected ? theme.list.itemAccentColor : theme.list.itemAccentColor.withMultipliedAlpha(0.08)).cgColor
+            let textColor: UIColor
+            if let serviceColors = component.serviceColors {
+                textColor = component.isSelected ? serviceColors.selectedText : serviceColors.text
+                self.backgroundLayer.backgroundColor = (component.isSelected ? serviceColors.selectedFill : serviceColors.fill).cgColor
+            } else {
+                textColor = component.isSelected ? theme.list.itemCheckColors.foregroundColor : theme.list.itemAccentColor
+                self.backgroundLayer.backgroundColor = (component.isSelected ? theme.list.itemAccentColor : theme.list.itemAccentColor.withMultipliedAlpha(0.08)).cgColor
+            }
             self.backgroundLayer.cornerRadius = height * 0.5
 
             var emojiComponent: AnyComponent<Empty>?
@@ -131,32 +159,38 @@ public final class NewsInterestChipComponent: Component {
 }
 
 /// The "What are you interested in?" block (the design of 2026-11-27): the title centred, in the channel name's font,
-/// over category chips in centred rows.
+/// over category chips in centred rows. On the chat's wallpaper (Bubbles: `chatWallpaper`) it is a service panel, as
+/// the empty chat's (`ChatEmptyNode`): the date bubble's fill (`selectDateFillStaticColor`, blurred where the chat blurs
+/// it), 20 pt corners, the service text colour, and no separator.
 public final class NewsInterestsBlockComponent: Component {
     public let context: AccountContext
     public let theme: PresentationTheme
     public let title: String
     public let categories: [EngineInterestCategory]
     public let selectedIds: Set<Int32>
+    public let chatWallpaper: TelegramWallpaper?
     public let toggle: (Int32) -> Void
 
-    public init(context: AccountContext, theme: PresentationTheme, title: String, categories: [EngineInterestCategory], selectedIds: Set<Int32>, toggle: @escaping (Int32) -> Void) {
+    public init(context: AccountContext, theme: PresentationTheme, title: String, categories: [EngineInterestCategory], selectedIds: Set<Int32>, chatWallpaper: TelegramWallpaper? = nil, toggle: @escaping (Int32) -> Void) {
         self.context = context
         self.theme = theme
         self.title = title
         self.categories = categories
         self.selectedIds = selectedIds
+        self.chatWallpaper = chatWallpaper
         self.toggle = toggle
     }
 
     public static func ==(lhs: NewsInterestsBlockComponent, rhs: NewsInterestsBlockComponent) -> Bool {
-        return lhs.context === rhs.context && lhs.theme === rhs.theme && lhs.title == rhs.title && lhs.categories == rhs.categories && lhs.selectedIds == rhs.selectedIds
+        return lhs.context === rhs.context && lhs.theme === rhs.theme && lhs.title == rhs.title && lhs.categories == rhs.categories && lhs.selectedIds == rhs.selectedIds && lhs.chatWallpaper == rhs.chatWallpaper
     }
 
     public final class View: UIView {
         private let titleView = ComponentView<Empty>()
         private var chipViews: [Int32: ComponentView<Empty>] = [:]
         private let separatorLayer = SimpleLayer()
+        /// The service panel on the chat's wallpaper, made the first time the block shows there.
+        private var serviceBackground: NavigationBackgroundNode?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -171,16 +205,26 @@ public final class NewsInterestsBlockComponent: Component {
             let theme = component.theme
             // The design of 2026-11-27, measured at 402 pt: the title's capitals 12.3 pt under the block's top, the
             // chips 38 pt under it (11 under the title's 17 pt line), 6 pt apart both ways, 12 pt above the block's foot.
-            let sideInset: CGFloat = 16.0
-            let topInset: CGFloat = 10.0
-            let bottomInset: CGFloat = 12.0
+            var sideInset: CGFloat = 16.0
+            var topInset: CGFloat = 10.0
+            var bottomInset: CGFloat = 12.0
             let contentSpacing: CGFloat = 11.0
             let chipSpacing: CGFloat = 6.0
+            // The service panel: 8 pt in from the row's sides, 3 pt under the post above and 6 pt above the next (as
+            // a bubble's spacing, `NewsBubblePostMetrics`); its content 12 pt in from its sides and 12 pt from its top.
+            let panelInsets = UIEdgeInsets(top: 3.0, left: 8.0, bottom: NewsBubblePostMetrics.bottomSpacing, right: 8.0)
+            let serviceColors = component.chatWallpaper.map { NewsInterestChipServiceColors(theme: theme, wallpaper: $0) }
+            if serviceColors != nil {
+                sideInset = panelInsets.left + 12.0
+                topInset = panelInsets.top + 12.0
+                bottomInset = 12.0 + panelInsets.bottom
+            }
+            let titleColor = serviceColors?.text ?? theme.list.itemPrimaryTextColor
 
             let titleSize = self.titleView.update(
                 transition: .immediate,
                 component: AnyComponent(MultilineTextComponent(
-                    text: .plain(NSAttributedString(string: component.title, font: Font.semibold(15.0), textColor: theme.list.itemPrimaryTextColor)),
+                    text: .plain(NSAttributedString(string: component.title, font: Font.semibold(15.0), textColor: titleColor)),
                     horizontalAlignment: .center,
                     maximumNumberOfLines: 2
                 )),
@@ -213,7 +257,7 @@ public final class NewsInterestsBlockComponent: Component {
                 let toggle = component.toggle
                 let chipSize = chip.update(
                     transition: transition,
-                    component: AnyComponent(NewsInterestChipComponent(context: component.context, theme: theme, category: category, isSelected: component.selectedIds.contains(category.id), action: {
+                    component: AnyComponent(NewsInterestChipComponent(context: component.context, theme: theme, category: category, isSelected: component.selectedIds.contains(category.id), serviceColors: serviceColors, action: {
                         toggle(category.id)
                     })),
                     environment: {},
@@ -258,6 +302,25 @@ public final class NewsInterestsBlockComponent: Component {
             }
 
             let height = y + bottomInset
+            if let wallpaper = component.chatWallpaper {
+                let background: NavigationBackgroundNode
+                if let current = self.serviceBackground {
+                    background = current
+                } else {
+                    background = NavigationBackgroundNode(color: .clear)
+                    background.isUserInteractionEnabled = false
+                    self.insertSubview(background.view, at: 0)
+                    self.serviceBackground = background
+                }
+                background.updateColor(color: selectDateFillStaticColor(theme: theme, wallpaper: wallpaper), enableBlur: component.context.sharedContext.energyUsageSettings.fullTranslucency && dateFillNeedsBlur(theme: theme, wallpaper: wallpaper), transition: .immediate)
+                let panelFrame = CGRect(x: panelInsets.left, y: panelInsets.top, width: max(1.0, availableSize.width - panelInsets.left - panelInsets.right), height: max(1.0, height - panelInsets.top - panelInsets.bottom))
+                transition.setFrame(view: background.view, frame: panelFrame)
+                background.update(size: panelFrame.size, cornerRadius: min(20.0, panelFrame.height * 0.5), transition: transition.containedViewLayoutTransition)
+            } else if let background = self.serviceBackground {
+                self.serviceBackground = nil
+                background.view.removeFromSuperview()
+            }
+            self.separatorLayer.isHidden = component.chatWallpaper != nil
             self.separatorLayer.backgroundColor = theme.list.itemPlainSeparatorColor.cgColor
             transition.setFrame(layer: self.separatorLayer, frame: CGRect(x: sideInset, y: height - UIScreenPixel, width: availableSize.width - sideInset * 2.0, height: UIScreenPixel))
             return CGSize(width: availableSize.width, height: height)

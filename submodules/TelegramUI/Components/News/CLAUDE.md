@@ -273,7 +273,16 @@ key); a stored choice is kept. The header's switch maps Bubbles to Expanded's ar
 - **The avatar** is a bottom-edge floating run attachment (`NewsBubbleAvatarAttachedItem`, 34 pt at x 7, the chat's),
   keyed by the channel. Row height and avatar geometry: `NewsBubblePostLayout.swift` (NewsFeedSupport, tested).
 - **A switch into or out of Bubbles crossfades**, with no morph (`touchesBubbles` in `update`).
-- **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay.
+- **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay. On the wallpaper
+  the row stands on a card (`drawsBubbleCard`, 2026-12-09): the incoming bubble's fill and `mainRadius`, 6 pt in from
+  the row's sides and a bubble's spacing above the next row, in `contentView` (it lifts and swipes with the row); the
+  row grows by `NewsBubbleCardMetrics.extraBottomInset` for the card's foot, and draws no separator. A bubble, as the
+  chat draws an ad, rather than a panel.
+- **The interests block is a service panel** in Bubbles (`NewsInterestsBlockComponent.chatWallpaper`, 2026-12-09), as
+  the empty chat's (`ChatEmptyNode`): the date bubble's fill (`selectDateFillStaticColor`, blurred where
+  `dateFillNeedsBlur`), 20 pt corners, 8 pt in from the row's sides, the service text colour; its chips take that
+  panel's button colours (`NewsInterestChipServiceColors`: 12 % black, white in a dark theme; selected, the service
+  text colour under dark text), and the block draws no separator.
 - **A long post is cut, as in Expanded** (2026-12-09): the same `newsCollapsedCut` and line limit, at the bubble's
   text width (`newsBubbleTextWidth`: a broadcast channel's full-width bubble without the share button, the chat's
   insets), on the same `expandedTextPosts`. Show more is part of the bubble's text: after the cut's … and a line break,

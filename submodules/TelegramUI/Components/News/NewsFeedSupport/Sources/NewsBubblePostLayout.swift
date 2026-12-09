@@ -16,6 +16,12 @@ public enum NewsBubblePostMetrics {
     public static let topSpacing: CGFloat = 4.0
 }
 
+/// A sponsored post's card in Bubbles (`NewsFeedPostComponent.drawsBubbleCard`): its Expanded row grows this much at
+/// the bottom, so its content ends 8 pt + this − the spacing above the card's foot.
+public enum NewsBubbleCardMetrics {
+    public static let extraBottomInset: CGFloat = 8.0
+}
+
 /// The widest a Bubbles post's text is laid out at, in a row `width` wide: the chat's for a broadcast channel's post,
 /// whose bubble may take the full width (`allowFullWidth` in `ChatMessageBubbleItemNode`), with the feed's share button
 /// hidden (`hidesShareButton`: 3 pt off instead of 45), less 3 pt edge insets three times, the 6 pt content inset and
