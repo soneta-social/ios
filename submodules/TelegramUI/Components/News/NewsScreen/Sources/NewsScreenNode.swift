@@ -524,6 +524,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             let wallpaperNode = createWallpaperBackgroundNode(context: self.context, forChatDisplay: true)
             wallpaperNode.alpha = 0.0
             wallpaperNode.update(wallpaper: self.presentationData.chatWallpaper, animated: false)
+            // As the chat's (`ChatControllerNode`): without a bubble theme the wallpaper makes no backgrounds for what
+            // stands on it (`hasBubbleBackground`), and a post's buttons drew no plate, only their titles.
+            wallpaperNode.updateBubbleTheme(bubbleTheme: self.presentationData.theme, bubbleCorners: self.presentationData.chatBubbleCorners)
             self.insertSubnode(wallpaperNode, belowSubnode: self.listsContainerNode)
             self.wallpaperNode = wallpaperNode
             if let (layout, _) = self.validLayout {
@@ -950,6 +953,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.addedList.accentColor = presentationData.theme.list.itemAccentColor
         self.backgroundColor = presentationData.theme.list.plainBackgroundColor
         self.wallpaperNode?.update(wallpaper: presentationData.chatWallpaper, animated: false)
+        self.wallpaperNode?.updateBubbleTheme(bubbleTheme: presentationData.theme, bubbleCorners: presentationData.chatBubbleCorners)
         if let (layout, navigationBarHeight) = self.validLayout {
             self.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: .immediate)
         }

@@ -270,6 +270,9 @@ key); a stored choice is kept. The header's switch maps Bubbles to Expanded's ar
   its author name, as hashtag search does. A reaction's tap (`ChatMessageFeedItemActions.toggleReaction`) sets or
   clears it (`NewsScreenNode.toggleReaction`; stars are left to the chat), the comments button opens the thread
   (`openChannelPostComments`).
+- **A post's buttons stand on the wallpaper's plates**, as in a chat: `NewsScreenNode.wallpaperNode` gets the chat's
+  bubble theme (`updateBubbleTheme`, at its creation and on a theme change, as `ChatControllerNode` does). Without it
+  `hasBubbleBackground` is false, `makeFreeBackground` gives nothing and only the buttons' white titles showed.
 - **The avatar** is a bottom-edge floating run attachment (`NewsBubbleAvatarAttachedItem`, 34 pt at x 7, the chat's),
   keyed by the channel. Row height and avatar geometry: `NewsBubblePostLayout.swift` (NewsFeedSupport, tested).
 - **A switch into or out of Bubbles crossfades**, with no morph (`touchesBubbles` in `update`).
