@@ -106,6 +106,9 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
     private var params: Params?
     private var searchTheme: PresentationTheme?
     private var searchStrings: PresentationStrings?
+    /// Whether the resting search field has its glass plate: in Bubbles only, where the field sits on the chat's
+    /// wallpaper and its plain fill (made for the list's plain background) is all but transparent.
+    private var searchHasGlass = false
     /// The posts' mode the switch shows (`NewsDisplayModeButtonComponent`), and whether its latest change plays the
     /// switch's animation.
     private var displayMode: NewsFeedDisplayMode = .compact
@@ -230,6 +233,7 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
         }
         self.searchTheme = theme
         self.searchStrings = params.strings
+        self.updateSearchGlass()
         // An active search takes the top row, so it ends left of a status island like the row's buttons (as in
         // ChatListNavigationBar).
         let searchRightInset = layout.safeInsets.right + (params.isSearchActive ? layout.navigationBarTrailingButtonsInset : 0.0)
@@ -400,6 +404,7 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
         }
         self.displayMode = displayMode
         self.displayModeChangeAnimates = animated
+        self.updateSearchGlass()
         if let params = self.params {
             if newsDisplayModeChangeHandsOverGlassFirst(arrowsAnimate: animated, isGlassHeld: self.glassHold.isHeld) {
                 // The hold keeps the bar's capsules out of the window, where the arrows' animation would stop on its
@@ -413,6 +418,16 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
             self.glassHold.barLaidOut(content: self.transitionContent, rowFrame: self.transitionRowFrame)
             self.applyGlassVisibility()
         }
+    }
+
+    /// Gives the resting search field its glass plate in Bubbles (`searchHasGlass`).
+    private func updateSearchGlass() {
+        let hasGlass = self.displayMode == .bubbles
+        guard hasGlass != self.searchHasGlass, let searchContentNode = self.searchContentNode, let theme = self.searchTheme, let strings = self.searchStrings else {
+            return
+        }
+        self.searchHasGlass = hasGlass
+        searchContentNode.updateThemeAndPlaceholder(theme: theme, placeholder: strings.Common_Search, compactPlaceholder: strings.Common_Search, displayGlassBackgroundWhenInactive: hasGlass)
     }
 
     override func didMoveToWindow() {
