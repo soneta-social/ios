@@ -260,7 +260,8 @@ below Show more is marked once the text is expanded.
 
 A third mode, `NewsFeedDisplayMode.bubbles` (raw value 2; an older build reads it as Compact), shows every post as its
 chat draws it: the "…" menu's third item, on the chat's wallpaper (`NewsScreenNode.wallpaperNode`, faded in with the
-mode). The header's switch maps Bubbles to Expanded's arrows (`newsDisplayModeArrows`) and goes to Compact from it.
+mode). **The default since 2026-12-09** (`NewsFeedSettings.defaultSettings`, also for a stored entry without the
+key); a stored choice is kept. The header's switch maps Bubbles to Expanded's arrows (`newsDisplayModeArrows`) and goes to Compact from it.
 
 - **The row is still `NewsFeedPostComponent`** (`updateBubbles`): it hides the other layouts' views and hosts one chat
   item (`NewsBubblePostContentView` in a `NewsBubbleSlot`) from `SharedAccountContext.makeChatMessageFeedBubbleItem`, at
