@@ -18,6 +18,9 @@ import NewsFeedComponents
 import ReactionSelectionNode
 import TopMessageReactions
 import ChatMessageItemCommon
+import EntityKeyboard
+import AnimationCache
+import MultiAnimationRenderer
 
 /// The News tab: For you and Added feeds under the chat list's header and search.
 public final class NewsScreen: ViewController {
@@ -212,8 +215,8 @@ public final class NewsScreen: ViewController {
     /// Share; Added's, Share only. Over the post's preview: a compact row's channel chat at the post, an expanded row's
     /// card.
     private func openPostMenu(row: NewsFeedPostComponent.View, gesture: ContextGesture, menu: NewsPostMenu) {
-        if case let .lifted(message) = menu.preview {
-            self.openLiftedPostMenu(row: row, gesture: gesture, menu: menu, message: message)
+        if case let .lifted(message, sourceNode) = menu.preview {
+            self.openLiftedPostMenu(row: row, gesture: gesture, menu: menu, message: message, sourceNode: sourceNode)
             return
         }
         let strings = self.presentationData.strings
@@ -308,7 +311,7 @@ public final class NewsScreen: ViewController {
     /// A bubble's menu in Bubbles (2026-12-09), as a channel's message menu: the bubble lifted in place over the blur,
     /// the reactions the channel allows above it, and below For you's Interesting and Not Interested, then Copy, Copy
     /// Link, Translate and Forward (the post's Share). Opens once the reactions are read, as the chat's does.
-    private func openLiftedPostMenu(row: NewsFeedPostComponent.View, gesture: ContextGesture, menu: NewsPostMenu, message: EngineMessage) {
+    private func openLiftedPostMenu(row: NewsFeedPostComponent.View, gesture: ContextGesture, menu: NewsPostMenu, message: EngineMessage, sourceNode: ContextExtractedContentContainingNode) {
         let context = self.context
         let strings = self.presentationData.strings
         var items: [ContextMenuItem] = []
@@ -369,11 +372,30 @@ public final class NewsScreen: ViewController {
         })))
 
         let rawMessage = message._asMessage()
-        let _ = (combineLatest(queue: .mainQueue(),
-            peerMessageAllowedReactions(context: context, message: rawMessage),
-            topMessageReactions(context: context, message: rawMessage, subPeerId: nil)
-        )
-        |> take(1)).startStandalone(next: { [weak self, weak row] allowedReactions, topReactions in
+        // The channel's own choice of reactions is in its full info, which a channel never opened has not loaded: read
+        // without it, the reactions would be every default one, and those the channel does not allow fail. It is
+        // loaded first (once; at most 2 s, then the menu opens with what there is).
+        let reactionSettingsLoaded: Signal<Void, NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.ReactionSettings(id: message.id.peerId))
+        |> mapToSignal { reactionSettings -> Signal<Void, NoError> in
+            if case .known = reactionSettings {
+                return .single(Void())
+            }
+            return context.engine.peers.fetchAndUpdateCachedPeerData(peerId: message.id.peerId)
+            |> take(1)
+            |> map { _ -> Void in
+                return Void()
+            }
+            |> timeout(2.0, queue: Queue.mainQueue(), alternate: .single(Void()))
+        }
+        let _ = (reactionSettingsLoaded
+        |> mapToSignal { _ in
+            return combineLatest(
+                peerMessageAllowedReactions(context: context, message: rawMessage),
+                topMessageReactions(context: context, message: rawMessage, subPeerId: nil)
+            )
+        }
+        |> take(1)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self, weak row] allowedReactions, topReactions in
             guard let self, let row else {
                 return
             }
@@ -388,8 +410,33 @@ public final class NewsScreen: ViewController {
                 }
                 selectedReactions.insert(reaction.value)
             }
-            let contextItems = ContextController.Items(content: .list(items), context: context, reactionItems: reactionItems, selectedReactionItems: selectedReactions, animationCache: context.animationCache, alwaysAllowPremiumReactions: true)
-            let contextController = makeContextController(presentationData: self.presentationData, source: .extracted(NewsPostLiftedContentSource(contentView: row.contextContentView)), items: .single(contextItems), recognizer: nil, gesture: gesture)
+            // A channel allowing more than the panel shows: the panel expands to all of them, as the chat's does.
+            var getEmojiContent: ((AnimationCache, MultiAnimationRenderer) -> Signal<EmojiPagerContentComponent, NoError>)?
+            let topReactionItems: [EmojiComponentReactionItem] = reactionItems.compactMap { item in
+                if case let .reaction(reaction, _) = item {
+                    return EmojiComponentReactionItem(reaction: reaction.reaction.rawValue, file: reaction.stillAnimation)
+                }
+                return nil
+            }
+            if topReactionItems.count > 16 {
+                getEmojiContent = { animationCache, animationRenderer in
+                    return EmojiPagerContentComponent.emojiInputData(
+                        context: context,
+                        animationCache: animationCache,
+                        animationRenderer: animationRenderer,
+                        isStandalone: false,
+                        subject: .reaction(onlyTop: true),
+                        hasTrending: false,
+                        topReactionItems: topReactionItems,
+                        areUnicodeEmojiEnabled: false,
+                        areCustomEmojiEnabled: false,
+                        chatPeerId: message.id.peerId,
+                        selectedItems: Set()
+                    )
+                }
+            }
+            let contextItems = ContextController.Items(content: .list(items), context: context, reactionItems: reactionItems, selectedReactionItems: selectedReactions, animationCache: context.animationCache, alwaysAllowPremiumReactions: true, getEmojiContent: getEmojiContent)
+            let contextController = makeContextController(presentationData: self.presentationData, source: .extracted(NewsPostLiftedContentSource(sourceNode: sourceNode)), items: .single(contextItems), recognizer: nil, gesture: gesture)
             contextController.reactionSelected = { [weak contextController] updated, isLarge in
                 let reaction = updated.reaction
                 guard let contextController else {
@@ -593,14 +640,17 @@ private final class NewsPostLiftedContentSource: ContextExtractedContentSource {
     let ignoreContentTouches: Bool = true
     let blurBackground: Bool = true
 
-    private let contentView: ContextExtractedContentContainingView
+    private weak var sourceNode: ContextExtractedContentContainingNode?
 
-    init(contentView: ContextExtractedContentContainingView) {
-        self.contentView = contentView
+    init(sourceNode: ContextExtractedContentContainingNode) {
+        self.sourceNode = sourceNode
     }
 
     func takeView() -> ContextControllerTakeViewInfo? {
-        return ContextControllerTakeViewInfo(containingItem: .view(self.contentView), contentAreaInScreenSpace: mainWindowScreenBounds)
+        guard let sourceNode = self.sourceNode else {
+            return nil
+        }
+        return ContextControllerTakeViewInfo(containingItem: .node(sourceNode), contentAreaInScreenSpace: mainWindowScreenBounds)
     }
 
     func putBack() -> ContextControllerPutBackViewInfo? {

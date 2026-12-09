@@ -81,6 +81,12 @@ final class NewsBubblePostContentView: UIView {
 
     /// Whether `gesture` at `point` (in this view) is the bubble's own (a link, media, a reaction, the comments
     /// button): the row's tap and long press leave it alone.
+    /// The bubble's own context source, the one a chat's message menu lifts (`getMessageContextSourceNode`): the
+    /// bubble alone, whatever its height, with the chat's handling of a message taller than the screen.
+    var contextSourceNode: ContextExtractedContentContainingNode? {
+        return (self.slot.itemNode as? ChatMessageItemView)?.getMessageContextSourceNode(stableId: nil)
+    }
+
     func ownsGesture(_ gesture: TapLongTapOrDoubleTapGesture, at point: CGPoint) -> Bool {
         return self.slot.ownsGesture(gesture, at: point, in: self)
     }

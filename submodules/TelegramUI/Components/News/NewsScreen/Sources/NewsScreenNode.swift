@@ -40,7 +40,7 @@ struct NewsPostMenu {
         case card(NewsFeedPostComponent)
         /// A bubble (Bubbles): the bubble itself lifted in place with the reactions above and the post's actions
         /// below, as a channel's message menu (the menu of 2026-12-09).
-        case lifted(EngineMessage)
+        case lifted(EngineMessage, ContextExtractedContentContainingNode)
     }
 
     let preview: Preview
@@ -1434,8 +1434,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             }
             let preview: NewsPostMenu.Preview
             var cardRead: NewsPostCardRead?
-            if row.liftsBubbleInPlace {
-                preview = .lifted(first)
+            if let sourceNode = row.bubbleContextSourceNode {
+                preview = .lifted(first, sourceNode)
             } else if self.displayMode == .expanded, let card = self.previewCard(peer: peer, messages: messages) {
                 preview = .card(card)
                 // The card is the post's read while the menu is open, in the list the row is in.

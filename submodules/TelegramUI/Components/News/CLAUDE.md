@@ -280,14 +280,19 @@ header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
   `openMessageReactionContextMenu`). The long press reaches the button because the bubble claims it
   (`ChatMessageBubbleItemNode.ownsGesture`, called by the feed only); otherwise the row's post menu took it. Not done:
   the chat's flying-star animation onto the button.
-- **A bubble's long press is a channel message's menu** (2026-12-09), with no preview: the bubble lifts in place over
-  the blur (`NewsPostMenu.Preview.lifted`, `NewsPostLiftedContentSource` on the row's `contextContentView`; the row's
-  `liftsBubbleInPlace` skips the card, scale and corners of the other modes' lift), the channel's reactions above it
-  (`peerMessageAllowedReactions` / `topMessageReactions`, as the chat reads them; a chosen one goes to
-  `toggleReaction`, the stars to `sendOneStar`, their large one to the stars sheet), and below For you's Interesting
-  and Not Interested, then Copy, Copy Link (a public channel's), Translate and Forward (the post's Share)
-  (`NewsScreen.openLiftedPostMenu`). Compact keeps the chat preview; the card stays for the long press of nothing now. Before 2026-12-09 a tap on the stars cleared the user's other
-  reactions (`setMessageReactions` with the stars dropped).
+- **A bubble's long press is a channel message's menu** (2026-12-09), with no preview: the menu lifts the bubble's
+  own context source, as a chat's message menu does (`NewsPostMenu.Preview.lifted`, the row's
+  `bubbleContextSourceNode`, the chat item's `getMessageContextSourceNode`; `NewsPostLiftedContentSource`), not the
+  row: lifting the row, a post taller than the screen covered the menu and shifted right, while the bubble's own
+  source gets the chat's handling (the bubble scrolls, the menu stays below it). The row is not extracted, so the
+  menu's end reaches it through `contextMenuEnded`. Above it the channel's reactions (`peerMessageAllowedReactions` /
+  `topMessageReactions`, as the chat reads them). **The channel's own set lives in its full info**, which a channel
+  never opened has not loaded: read without it, they are every default reaction and the ones the channel does not
+  allow fail on the server, so the menu loads it first (`fetchAndUpdateCachedPeerData`, at most 2 s). Over 16, the
+  panel expands to all of them (`getEmojiContent`, `.reaction(onlyTop: true)`). A chosen reaction goes to
+  `toggleReaction`, the stars to `sendOneStar`, their large one to the stars sheet. Below: For you's Interesting and
+  Not Interested, then Copy, Copy Link (a public channel's), Translate and Forward (the post's Share)
+  (`NewsScreen.openLiftedPostMenu`). Compact keeps the chat preview.
 - **A post's buttons stand on the wallpaper's plates**, as in a chat: `NewsScreenNode.wallpaperNode` gets the chat's
   bubble theme (`updateBubbleTheme`, at its creation and on a theme change, as `ChatControllerNode` does). Without it
   `hasBubbleBackground` is false, `makeFreeBackground` gives nothing and only the buttons' white titles showed.
