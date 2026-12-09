@@ -30,8 +30,10 @@ public struct NewsFeedSettings: Codable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StringCodingKey.self)
         if let rawValue = try container.decodeIfPresent(Int32.self, forKey: "displayMode") {
-            // A mode this build does not know (a later build's) reads as Compact.
-            self.displayMode = NewsFeedDisplayMode(rawValue: rawValue) ?? .compact
+            // A mode this build does not know (a later build's) reads as Compact. The old Expanded is no longer offered
+            // (2026-12-09): the menu's Expanded is Bubbles, so a stored Expanded reads as Bubbles.
+            let displayMode = NewsFeedDisplayMode(rawValue: rawValue) ?? .compact
+            self.displayMode = displayMode == .expanded ? .bubbles : displayMode
         } else {
             self.displayMode = NewsFeedSettings.defaultSettings.displayMode
         }

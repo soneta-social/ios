@@ -442,6 +442,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private static let displayModeTransition: CoreListTransition = .spring(duration: NewsMorphMotion.duration)
 
     func setDisplayMode(_ displayMode: NewsFeedDisplayMode) {
+        // The old Expanded is not a mode the user picks any more: Expanded is Bubbles.
+        let displayMode: NewsFeedDisplayMode = displayMode == .expanded ? .bubbles : displayMode
         self.applyDisplayMode(displayMode, animated: true)
         self.displayModeReports.saveStarted()
         let _ = (updateNewsFeedSettingsInteractively(accountManager: self.context.sharedContext.accountManager, { settings in
@@ -459,13 +461,12 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         return newsDisplayModeSwitchIsAvailable(isSearchActive: self.isSearchActive, isTabSwitching: self.tappedSegment != nil)
     }
 
-    /// The header's switch: the other mode, morphing the rows at once (no menu to wait for). Bubbles, a full post as
-    /// Expanded is, switches to Compact (the switch shows the same inward arrows for both).
+    /// The header's switch: the other mode at once (no menu to wait for), Compact ↔ Bubbles (the menu's Expanded).
     private func toggleDisplayMode() {
         guard self.displayModeSwitchIsAvailable else {
             return
         }
-        self.setDisplayMode(self.displayMode == .compact ? .expanded : .compact)
+        self.setDisplayMode(self.displayMode == .compact ? .bubbles : .compact)
     }
 
     private func applyDisplayMode(_ displayMode: NewsFeedDisplayMode, animated: Bool) {
@@ -869,7 +870,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         return [.leftCenter, .rightCenter]
     }
 
-    // MARK: Pinch (Compact ↔ Expanded)
+    // MARK: Pinch (Compact ↔ Bubbles, the menu's Expanded)
 
     @objc private func pinchGesture(_ recognizer: UIPinchGestureRecognizer) {
         switch recognizer.state {
@@ -896,7 +897,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             if self.pinchState.update(progress: progress) {
                 // Out expands, in compacts, as Photos zooms its grid; toward the mode on screen the feed only gives.
                 // The rows morph while the feed is still held scaled: the switch is seen where the fingers are.
-                let displayMode: NewsFeedDisplayMode = progress > 0.0 ? .expanded : .compact
+                let displayMode: NewsFeedDisplayMode = progress > 0.0 ? .bubbles : .compact
                 if displayMode != self.displayMode {
                     self.setDisplayMode(displayMode)
                 }

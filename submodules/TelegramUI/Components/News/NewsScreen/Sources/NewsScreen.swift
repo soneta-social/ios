@@ -454,9 +454,10 @@ public final class NewsScreen: ViewController {
             })),
             .separator
         ]
-        // Compact, expanded or bubble posts: the size icon (a bubble for Bubbles) on the left (`iconPosition: .left`), the current one checked on the
-        // right, where the item draws its `additionalLeftIcon` despite the name (the rich-text editor's list items).
-        for (mode, title, iconName) in [(NewsFeedDisplayMode.compact, strings.News_Display_Compact, "Chat/Context Menu/MediaSizeCollapse"), (NewsFeedDisplayMode.expanded, strings.News_Display_Expanded, "Chat/Context Menu/MediaSizeExpand"), (NewsFeedDisplayMode.bubbles, strings.News_Display_Bubbles, "Chat/Context Menu/MessageBubble")] {
+        // Compact or expanded posts, Expanded being Bubbles (the old Expanded is not offered since 2026-12-09): the size
+        // icon on the left (`iconPosition: .left`), the current one checked on the right, where the item draws its
+        // `additionalLeftIcon` despite the name (the rich-text editor's list items).
+        for (mode, title, iconName) in [(NewsFeedDisplayMode.compact, strings.News_Display_Compact, "Chat/Context Menu/MediaSizeCollapse"), (NewsFeedDisplayMode.bubbles, strings.News_Display_Expanded, "Chat/Context Menu/MediaSizeExpand")] {
             items.append(.action(ContextMenuActionItem(text: title, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: iconName), color: theme.contextMenu.primaryColor)
             }, additionalLeftIcon: { theme in

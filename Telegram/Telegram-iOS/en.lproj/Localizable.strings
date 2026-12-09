@@ -17323,7 +17323,6 @@ Error: %8$@";
 "News.ReloadFeed" = "Reload Feed";
 "News.Display.Compact" = "Compact";
 "News.Display.Expanded" = "Expanded";
-"News.Display.Bubbles" = "Bubbles";
 "News.ShowMore" = "Show more";
 "Channel.AddToNews" = "Add to News";
 "Channel.AddedToNews" = "Added to News";

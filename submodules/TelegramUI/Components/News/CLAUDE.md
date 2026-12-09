@@ -259,9 +259,14 @@ below Show more is marked once the text is expanded.
 ## Bubbles posts (2026-12-06)
 
 A third mode, `NewsFeedDisplayMode.bubbles` (raw value 2; an older build reads it as Compact), shows every post as its
-chat draws it: the "…" menu's third item, on the chat's wallpaper (`NewsScreenNode.wallpaperNode`, faded in with the
-mode). **The default since 2026-12-09** (`NewsFeedSettings.defaultSettings`, also for a stored entry without the
-key); a stored choice is kept. The header's switch maps Bubbles to Expanded's arrows (`newsDisplayModeArrows`) and goes to Compact from it.
+chat draws it, on the chat's wallpaper (`NewsScreenNode.wallpaperNode`, faded in with the mode). **Since 2026-12-09 it
+is the menu's Expanded, and the old Expanded is no longer offered**: the "…" menu has Compact and Expanded (→ Bubbles),
+the header's switch and the pinch go Compact ↔ Bubbles, `setDisplayMode` turns `.expanded` into `.bubbles`, and a
+stored Expanded (raw 1) reads as Bubbles (`NewsFeedSettings`). The old Expanded layout stays in the code for what still
+uses it: a sponsored post's row in Bubbles and the long press's preview card (shown only in `.expanded`, so unreached
+now; Bubbles previews a post in its chat, as Compact). The sections above about Expanded describe that layout. **The
+default** (`NewsFeedSettings.defaultSettings`, also for a stored entry without the key); a stored choice is kept. The
+header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
 
 - **The row is still `NewsFeedPostComponent`** (`updateBubbles`): it hides the other layouts' views and hosts one chat
   item (`NewsBubblePostContentView` in a `NewsBubbleSlot`) from `SharedAccountContext.makeChatMessageFeedBubbleItem`, at
