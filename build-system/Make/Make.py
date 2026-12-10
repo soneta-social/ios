@@ -50,6 +50,7 @@ class BazelCommandLine:
         self.show_actions = False
         self.enable_sandbox = False
         self.disable_provisioning_profiles = False
+        self.ad_hoc_codesigning = False
         self.profile_swift = False
         self.embed_watch_app = False
         self.watch_api_id = None
@@ -144,6 +145,9 @@ class BazelCommandLine:
 
     def set_disable_provisioning_profiles(self):
         self.disable_provisioning_profiles = True
+
+    def set_ad_hoc_codesigning(self):
+        self.ad_hoc_codesigning = True
 
     def set_profile_swift(self, value):
         self.profile_swift = value
@@ -309,6 +313,10 @@ class BazelCommandLine:
 
         if self.disable_provisioning_profiles:
             combined_arguments += ['--//Telegram:disableProvisioningProfiles']
+        if self.ad_hoc_codesigning:
+            # rules_apple signs with the ad hoc pseudo-identity instead of the profile's certificate, which then
+            # need not be in any keychain.
+            combined_arguments += ['--@build_bazel_rules_apple//apple/build_settings:signing_certificate_name=-']
 
         combined_arguments += self.common_args
         combined_arguments += self.common_build_args
@@ -670,6 +678,10 @@ def build(bazel, arguments):
     bazel_command_line.set_show_actions(arguments.showActions)
     bazel_command_line.set_enable_sandbox(arguments.sandbox)
     bazel_command_line.set_profile_swift(arguments.profileSwift)
+    if getattr(arguments, 'disableProvisioningProfiles', False):
+        bazel_command_line.set_disable_provisioning_profiles()
+    if getattr(arguments, 'adHocCodesigning', False):
+        bazel_command_line.set_ad_hoc_codesigning()
 
     bazel_command_line.set_split_swiftmodules(arguments.enableParallelSwiftmoduleGeneration)
 
@@ -1129,6 +1141,24 @@ if __name__ == '__main__':
         action='store_true',
         default=False,
         help='Continue build process after an error.',
+    )
+    buildParser.add_argument(
+        '--disableProvisioningProfiles',
+        action='store_true',
+        default=False,
+        help='''
+            Build without provisioning profiles (--//Telegram:disableProvisioningProfiles). Simulator builds only: a
+            device build fails at analysis, since rules_apple requires a profile for every device bundle.
+            ''',
+    )
+    buildParser.add_argument(
+        '--adHocCodesigning',
+        action='store_true',
+        default=False,
+        help='''
+            Sign a device build ad hoc, keeping the provisioning profiles: an .ipa to re-sign, built without the
+            profiles' certificate in a keychain (the GitHub release build, with build-system/fake-codesigning).
+            ''',
     )
     buildParser.add_argument(
         '--showActions',
