@@ -235,6 +235,12 @@ only its position animates, about an anchor point at the edge it is aligned to. 
 children's bounds, so such a text must not sit in one. The technique and where ComponentFlow does it for you:
 [`AGENTS.md`](AGENTS.md), "Animated text: anchor it, never animate its size".
 
+### Soneta releases (GitHub)
+
+Soneta's version is versions.json `"app"`, its own `MAJOR.MINOR.PATCH`, not Telegram's; a release is the tag `vX.Y.Z`,
+made by the Release workflow (`.github/workflows/release.yml`) and built on a self-hosted runner as an ad hoc signed
+.ipa: [`docs/releases.md`](docs/releases.md). No workflow on that runner may trigger on pull requests.
+
 ### CI builds and external downloads
 
 GitLab CI (`.gitlab-ci.yml`) builds, uploads to TestFlight and verifies in tart VMs on the runner host; how they run,

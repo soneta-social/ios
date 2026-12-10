@@ -1,0 +1,107 @@
+# Builds a release from its vX.Y.Z tag and publishes it as a GitHub release: the .ipa (release_arm64, signed ad hoc
+# with build-system/fake-codesigning's profiles, to be re-signed before installing) and its dSYMs.
+# Called by release.yml; also runs when someone with write access pushes a v* tag. A tag the release workflow pushes
+# does not start it again (GITHUB_TOKEN pushes start no workflows).
+#
+# It runs on the self-hosted macOS runner (labels below) only, never for pull requests: this repository is public,
+# and a pull request trigger would run a fork's code on that machine. docs/releases.md has the runner's setup.
+name: Release build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, macOS, ARM64, soneta-release]
+    timeout-minutes: 180
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      # The runner is a launchd service, whose PATH has no Homebrew (gh).
+      - name: Add Homebrew to PATH
+        run: echo /opt/homebrew/bin >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          # The build number counts commits; the notes need the previous tag and the upstream branch.
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Check the tag against versions.json
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(python3 build-system/Make/ReleaseVersion.py version)"
+          if [ "v${version}" != "${TAG}" ]; then
+            echo "::error::${TAG} does not match versions.json (\"app\": \"${version}\")"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "build_number=$(python3 build-system/Make/ReleaseVersion.py build-number)" >> "$GITHUB_OUTPUT"
+          echo "upstream=$(python3 build-system/Make/ReleaseVersion.py upstream-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/release"
+          python3 -u build-system/Make/Make.py --overrideXcodeVersion --cacheDir "$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath build-system/appstore-configuration.json \
+            --codesigningInformationPath build-system/fake-codesigning \
+            --adHocCodesigning \
+            --buildNumber="$BUILD_NUMBER" \
+            --configuration=release_arm64 \
+            --outputBuildArtifactsPath "$RUNNER_TEMP/release"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          UPSTREAM: ${{ steps.version.outputs.upstream }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"
+          name="Soneta-${VERSION}-${BUILD_NUMBER}"
+          mv "$out/Telegram.ipa" "$out/${name}.ipa"
+          mv "$out/Telegram.DSYMs.zip" "$out/${name}-dSYMs.zip"
+
+          # Soneta's own commits since the previous release: upstream's are left out.
+          previous="$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)"
+          range=("${TAG}")
+          [ -n "$previous" ] && range+=("^${previous}")
+          git rev-parse -q --verify origin/upstream > /dev/null && range+=("^origin/upstream")
+          {
+            echo "Soneta ${VERSION}, build ${BUILD_NUMBER}, based on Telegram iOS ${UPSTREAM}."
+            echo
+            echo "The .ipa is signed ad hoc with placeholder profiles: re-sign it with your own certificate and"
+            echo "provisioning profiles before installing it on a device."
+            echo
+            echo "## Changes${previous:+ since ${previous}}"
+            echo
+            git log --no-merges --format='- %s (%h)' "${range[@]}"
+          } > "$out/notes.md"
+
+          gh release create "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "Soneta ${VERSION} (${BUILD_NUMBER})" \
+            --notes-file "$out/notes.md" \
+            "$out/${name}.ipa" "$out/${name}-dSYMs.zip"
+          echo "Released ${TAG}: Soneta ${VERSION} (${BUILD_NUMBER})" >> "$GITHUB_STEP_SUMMARY"

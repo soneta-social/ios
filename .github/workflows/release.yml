@@ -1,0 +1,65 @@
+# Releases Soneta: moves versions.json "app" on (or keeps it, bump "none"), commits that to main, tags vX.Y.Z and
+# builds the release from the tag (release-build.yml). Run it from main: Actions > Release > Run workflow.
+# docs/releases.md describes the whole process.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version part to raise (none releases the version in versions.json as it is)'
+        type: choice
+        options: [patch, minor, major, none]
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Release from main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run the release from main, not ${GITHUB_REF}"
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - name: Raise the version, commit and tag
+        id: tag
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          version="$(python3 build-system/Make/ReleaseVersion.py bump "$BUMP")"
+          tag="v${version}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" > /dev/null; then
+            echo "::error::${tag} exists already: raise the version (bump patch, minor or major)"
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --quiet versions.json; then
+            git commit -q -m "Soneta ${version}" versions.json
+          fi
+          git tag -a "${tag}" -m "Soneta ${version}"
+          # One push for both, so a tag never names a commit main does not have.
+          git push --atomic origin HEAD:main "${tag}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Tagged ${tag} at $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: tag
+    uses: ./.github/workflows/release-build.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    permissions:
+      contents: write
