@@ -58,6 +58,27 @@ rules_apple refuses an expired profile whatever its entitlements validation mode
 moves their expiry date forward (to 2036-12-10 on 2026-12-10) and signs them again with openssl. If an upstream merge
 brings expired profiles back, run it again.
 
+## On your own iPhone
+
+`build-system/soneta-development-configuration.json` has Soneta's bundle id (`social.soneta.ios`) and team, so the app
+installs beside Telegram. iCloud and Siri are off in it. It has no API keys of its own (above).
+
+1. The phone: connected, unlocked, Developer Mode on. Xcode ▸ Settings ▸ Accounts: signed in to the team.
+2. The profiles, once a year and for every new phone: `build-system/Make/DevelopmentProfiles.py` (its header has the
+   command and the App Group step at developer.apple.com). They go to `~/.config/soneta/development-signing`, outside
+   git.
+3. Build, then install the .app inside the .ipa:
+
+```sh
+python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir ~/telegram-bazel-cache build \
+  --configurationPath build-system/soneta-development-configuration.json \
+  --codesigningInformationPath ~/.config/soneta/development-signing \
+  --buildNumber="$(python3 build-system/Make/ReleaseVersion.py build-number)" --configuration=release_arm64
+stage="$(mktemp -d)" && unzip -q bazel-bin/Telegram/Telegram.ipa -d "$stage"
+xcrun devicectl device install app --device <udid> "$stage/Payload/Telegram.app"
+xcrun devicectl device process launch --device <udid> social.soneta.ios
+```
+
 ## The runner
 
 The build runs on a self-hosted GitHub Actions runner on the Mac that builds Soneta (Xcode, the bazel disk cache
