@@ -2862,7 +2862,14 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             },
             openPeerMention: { _, _ in },
             openMessageContextMenu: { _, _, _, _, _, _ in },
-            openMessageReactionContextMenu: { _, _, _, _ in
+            openMessageReactionContextMenu: { message, sourceView, gesture, reaction in
+                // A chat's long press on a reaction lists who reacted; the feed has only the paid one's sheet.
+                guard case .stars = reaction, let openStarsReaction = feedActions?.openStarsReaction else {
+                    return
+                }
+                gesture?.cancel()
+                cancelParentGestures(view: sourceView)
+                openStarsReaction(EngineMessage(message))
             },
             updateMessageReaction: { message, reaction, _, _ in
                 guard let toggleReaction = feedActions?.toggleReaction else {

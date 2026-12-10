@@ -1547,8 +1547,11 @@ public final class ChatMessageFeedItemActions {
     public let toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)?
     /// A tap on the bubble's comments button: the post whose discussion opens. Nil: the button does nothing.
     public let openComments: ((EngineMessage.Id) -> Void)?
+    /// A long press on the bubble's paid (stars) reaction: the post whose send-stars sheet opens, as a chat opens it.
+    /// Nil: the long press does nothing.
+    public let openStarsReaction: ((EngineMessage) -> Void)?
 
-    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil) {
+    public init(openUrl: @escaping (String) -> Void, openMessage: @escaping (EngineMessage) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, navigateToMessage: @escaping (EngineMessage.Id) -> Void, requestUpdate: @escaping () -> Void = {}, textSelection: ChatMessageFeedTextSelection? = nil, searchTextHighlight: String? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil, openStarsReaction: ((EngineMessage) -> Void)? = nil) {
         self.openUrl = openUrl
         self.openMessage = openMessage
         self.openPeer = openPeer
@@ -1559,6 +1562,7 @@ public final class ChatMessageFeedItemActions {
         self.searchTextHighlight = searchTextHighlight
         self.toggleReaction = toggleReaction
         self.openComments = openComments
+        self.openStarsReaction = openStarsReaction
     }
 }
 

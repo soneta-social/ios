@@ -170,6 +170,9 @@ public final class NewsFeedPostComponent: Component {
     /// The query a search's result answers (the search list only): its matches are highlighted, as the chat list's
     /// search results highlight theirs.
     public let searchQuery: String?
+    /// The row stands on the chat's wallpaper (a sponsored post in Bubbles, which keeps its Expanded row): it draws a
+    /// card in the incoming bubble's colour and corners under its content, as the chat draws an ad as a bubble.
+    public let drawsBubbleCard: Bool
     public let action: () -> Void
 
     /// A sponsored post (the design of 2026-11-27): "Ad ⋮" where a post shows its badge and time, or its views, time
@@ -178,7 +181,7 @@ public final class NewsFeedPostComponent: Component {
         return self.messages.first?.adAttribute != nil
     }
 
-    public init(context: AccountContext, theme: PresentationTheme, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, nameDisplayOrder: PresentationPersonNameOrder, peer: EnginePeer, messages: [EngineMessage], timestamp: Int32, loading: NewsFeedRowLoading, fresh: NewsFreshSegment? = nil, reduceMotion: Bool = false, fading: Bool = false, appearTime: Double? = nil, swipe: NewsPostSwipe? = nil, displayMode: NewsFeedDisplayMode = .compact, expanded: NewsFeedPostExpandedContent? = nil, spoilerReveals: NewsSpoilerReveals? = nil, contextMenu: ((View, ContextGesture) -> Void)? = nil, separatorFromEdge: Bool = false, adBadgeAction: ((UIView) -> Void)? = nil, isPreview: Bool = false, searchQuery: String? = nil, action: @escaping () -> Void) {
+    public init(context: AccountContext, theme: PresentationTheme, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat, nameDisplayOrder: PresentationPersonNameOrder, peer: EnginePeer, messages: [EngineMessage], timestamp: Int32, loading: NewsFeedRowLoading, fresh: NewsFreshSegment? = nil, reduceMotion: Bool = false, fading: Bool = false, appearTime: Double? = nil, swipe: NewsPostSwipe? = nil, displayMode: NewsFeedDisplayMode = .compact, expanded: NewsFeedPostExpandedContent? = nil, spoilerReveals: NewsSpoilerReveals? = nil, contextMenu: ((View, ContextGesture) -> Void)? = nil, separatorFromEdge: Bool = false, adBadgeAction: ((UIView) -> Void)? = nil, isPreview: Bool = false, searchQuery: String? = nil, drawsBubbleCard: Bool = false, action: @escaping () -> Void) {
         self.context = context
         self.theme = theme
         self.strings = strings
@@ -201,6 +204,7 @@ public final class NewsFeedPostComponent: Component {
         self.adBadgeAction = adBadgeAction
         self.isPreview = isPreview
         self.searchQuery = searchQuery
+        self.drawsBubbleCard = drawsBubbleCard
         self.action = action
     }
 
@@ -272,6 +276,9 @@ public final class NewsFeedPostComponent: Component {
         if lhs.searchQuery != rhs.searchQuery {
             return false
         }
+        if lhs.drawsBubbleCard != rhs.drawsBubbleCard {
+            return false
+        }
         return true
     }
 
@@ -292,6 +299,8 @@ public final class NewsFeedPostComponent: Component {
         private var pressStartedOnSpoiler = false
         private let videoLabel = UILabel()
         private let separatorLayer = SimpleLayer()
+        /// The card under a row on the chat's wallpaper (`drawsBubbleCard`), under the content and with it when lifted.
+        private var bubbleCardLayer: SimpleLayer?
         /// The swipe (spec §1). It holds the content, which slides, and the full-width press highlight, which it turns
         /// into the swipe surface; the fresh block and the separator stay outside it.
         private let revealView = NewsPostRevealView()
@@ -592,6 +601,16 @@ public final class NewsFeedPostComponent: Component {
             self.contextSourceView.contextGesture?.cancel()
         }
 
+        /// What a bubble's long press lifts (Bubbles, the menu of 2026-12-09): the bubble's own context source, as a
+        /// chat's message menu lifts the message, not the row; nil for a row that is not a bubble. The row itself is
+        /// not extracted, so its menu's end comes through `contextMenuEnded`.
+        public var bubbleContextSourceNode: ContextExtractedContentContainingNode? {
+            guard let component = self.component, !component.isPreview, component.displayMode == .bubbles, let bubbleContentView = self.bubbleContentView, bubbleContentView.superview != nil else {
+                return nil
+            }
+            return bubbleContentView.contextSourceNode
+        }
+
         /// The scale of the lifted content: 16 pt clear at each side of the row's width.
         private static func extractedScale(width: CGFloat) -> CGFloat {
             return width > 32.0 ? (width - 32.0) / width : 1.0
@@ -880,6 +899,10 @@ public final class NewsFeedPostComponent: Component {
                 content.toggleTextExpanded()
                 return
             }
+            if let content = self.component?.expanded, let contentView = self.bubbleContentView, contentView.superview != nil, contentView.hasShowMore {
+                content.toggleTextExpanded()
+                return
+            }
             self.component?.action()
         }
 
@@ -893,8 +916,9 @@ public final class NewsFeedPostComponent: Component {
             case .compact:
                 return (first.id, .card)
             case .bubbles:
-                // The bubble is the whole post, as in the chat.
-                return (first.id, .whole)
+                // The bubble is the whole post, as in the chat, unless a long post's is cut before Show more.
+                let isCut = self.bubbleContentView.map { $0.superview != nil && $0.hasShowMore } ?? false
+                return (first.id, isCut ? .cut : .whole)
             case .expanded:
                 break
             }
@@ -905,6 +929,9 @@ public final class NewsFeedPostComponent: Component {
         /// How much taller this post grows once Show more is tapped, for the list to keep the rows under it loaded while
         /// they slide down. nil when it is not cut.
         public var textExpansionGrowth: CGFloat? {
+            if let contentView = self.bubbleContentView, contentView.superview != nil, contentView.hasShowMore {
+                return contentView.textExpansionGrowth
+            }
             guard let contentView = self.expandedContentView, contentView.superview != nil, contentView.hasShowMore else {
                 return nil
             }
@@ -2040,6 +2067,34 @@ public final class NewsFeedPostComponent: Component {
             })
         }
 
+        /// `drawsBubbleCard`: the incoming bubble's fill and corner radius, 6 pt in from the row's sides and 6 pt above
+        /// the next row (a bubble's spacing), under the content (`contentView`, so it lifts and swipes with it).
+        private func updateBubbleCard(component: NewsFeedPostComponent, rowSize: CGSize, transition: ComponentTransition) {
+            guard component.drawsBubbleCard else {
+                if let layer = self.bubbleCardLayer {
+                    self.bubbleCardLayer = nil
+                    layer.removeFromSuperlayer()
+                }
+                return
+            }
+            let layer: SimpleLayer
+            var layerTransition = transition
+            if let current = self.bubbleCardLayer {
+                layer = current
+            } else {
+                layer = SimpleLayer()
+                layer.cornerCurve = .continuous
+                self.contentView.layer.insertSublayer(layer, at: 0)
+                self.bubbleCardLayer = layer
+                layerTransition = .immediate
+            }
+            let bubble = component.theme.chat.message.incoming.bubble.withWallpaper
+            layer.backgroundColor = (bubble.fill.first ?? component.theme.list.plainBackgroundColor).cgColor
+            layer.cornerRadius = component.expanded?.presentationData.chatBubbleCorners.mainRadius ?? 16.0
+            let spacing = NewsBubblePostMetrics.bottomSpacing
+            layerTransition.setFrame(layer: layer, frame: CGRect(x: spacing, y: 0.0, width: max(1.0, rowSize.width - spacing * 2.0), height: max(1.0, rowSize.height - spacing)))
+        }
+
         func update(component: NewsFeedPostComponent, availableSize: CGSize, state: EmptyComponentState, transition: ComponentTransition) -> CGSize {
             let isFirstUpdate = self.component == nil
             // Into or out of Bubbles nothing travels: the layouts crossfade (`updateBubbles`, `removeBubbleContent`).
@@ -2059,7 +2114,7 @@ public final class NewsFeedPostComponent: Component {
                 self.updateTimeTimer()
             }
 
-            let rowSize: CGSize
+            var rowSize: CGSize
             let separatorFrame: CGRect
             let postText: NSAttributedString
             if component.displayMode == .bubbles, let expanded = component.expanded {
@@ -2070,6 +2125,11 @@ public final class NewsFeedPostComponent: Component {
             } else {
                 self.removeBubbleContent(transition: transition)
                 (rowSize, separatorFrame, postText) = self.updateCompact(component: component, availableSize: availableSize, timeText: timeText, transition: transition)
+            }
+            if component.drawsBubbleCard {
+                // The card's foot: the content ends as far above the card's bottom as a bubble's (the card ends a
+                // bubble's spacing above the row's).
+                rowSize.height += NewsBubbleCardMetrics.extraBottomInset
             }
             if let origin {
                 self.morph(from: origin, to: component.displayMode, transition: transition)
@@ -2083,6 +2143,7 @@ public final class NewsFeedPostComponent: Component {
             self.separatorLayer.backgroundColor = theme.list.itemPlainSeparatorColor.cgColor
             transition.setFrame(layer: self.separatorLayer, frame: separatorFrame)
             self.updateSeparatorAlpha()
+            self.updateBubbleCard(component: component, rowSize: rowSize, transition: transition)
             // The row places the view; the view lays out inside it (a swipe still closing keeps sliding: the control
             // takes the new size and options once the row is back in place, and the row takes no swipe meanwhile).
             self.revealView.frame = CGRect(origin: CGPoint(), size: rowSize)
@@ -2176,7 +2237,7 @@ public final class NewsFeedPostComponent: Component {
                 self.contentView.layer.mask = nil
                 self.lensRevealTime = nil
             }
-            self.separatorLayer.isHidden = component.fresh?.isLast == true || component.isPreview
+            self.separatorLayer.isHidden = component.fresh?.isLast == true || component.isPreview || component.drawsBubbleCard
             self.updateFading(component.fading, animated: !isFirstUpdate)
             if isFirstUpdate, let appearTime = component.appearTime, NewsFeedbackTiming.playsAppear(appearTime: appearTime, now: CACurrentMediaTime()) {
                 let rises = !component.reduceMotion

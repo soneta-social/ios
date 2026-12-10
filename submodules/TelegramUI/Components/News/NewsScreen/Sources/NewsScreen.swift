@@ -15,6 +15,12 @@ import Pasteboard
 import AdsInfoScreen
 import AdsReportScreen
 import NewsFeedComponents
+import ReactionSelectionNode
+import TopMessageReactions
+import ChatMessageItemCommon
+import EntityKeyboard
+import AnimationCache
+import MultiAnimationRenderer
 
 /// The News tab: For you and Added feeds under the chat list's header and search.
 public final class NewsScreen: ViewController {
@@ -209,6 +215,10 @@ public final class NewsScreen: ViewController {
     /// Share; Added's, Share only. Over the post's preview: a compact row's channel chat at the post, an expanded row's
     /// card.
     private func openPostMenu(row: NewsFeedPostComponent.View, gesture: ContextGesture, menu: NewsPostMenu) {
+        if case let .lifted(message, sourceNode) = menu.preview {
+            self.openLiftedPostMenu(row: row, gesture: gesture, menu: menu, message: message, sourceNode: sourceNode)
+            return
+        }
         let strings = self.presentationData.strings
         var items: [ContextMenuItem] = []
         if menu.hasFeedbackActions {
@@ -262,6 +272,9 @@ public final class NewsScreen: ViewController {
             previewCardController = cardController
             // The card takes touches: it scrolls, and its text can be selected.
             source = .controller(NewsPostPreviewContentSource(controller: cardController, sourceView: row, navigationController: navigationController, passthroughTouches: true))
+        case .lifted:
+            // `openLiftedPostMenu`, above.
+            return
         }
         let contextController = makeContextController(presentationData: self.presentationData, source: source, items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
         self.currentPostMenu = contextController
@@ -293,6 +306,174 @@ public final class NewsScreen: ViewController {
             return {}
         }
         self.presentInGlobalOverlay(contextController)
+    }
+
+    /// A bubble's menu in Bubbles (2026-12-09), as a channel's message menu: the bubble lifted in place over the blur,
+    /// the reactions the channel allows above it, and below For you's Interesting and Not Interested, then Copy, Copy
+    /// Link, Translate and Forward (the post's Share). Opens once the reactions are read, as the chat's does.
+    private func openLiftedPostMenu(row: NewsFeedPostComponent.View, gesture: ContextGesture, menu: NewsPostMenu, message: EngineMessage, sourceNode: ContextExtractedContentContainingNode) {
+        let context = self.context
+        let strings = self.presentationData.strings
+        var items: [ContextMenuItem] = []
+        if menu.hasFeedbackActions {
+            items.append(.custom(NewsVoteContextItem(interestingTitle: strings.News_Swipe_Interesting, notInterestedTitle: strings.News_Swipe_NotInterested, interesting: {
+                menu.interesting()
+            }, notInterested: {
+                Queue.mainQueue().after(0.25, {
+                    menu.notInterested()
+                })
+            }), false))
+            items.append(.separator)
+        }
+        let isCopyProtected = message._asMessage().isCopyProtected()
+        if !message.text.isEmpty && !isCopyProtected {
+            items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuCopy, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] _, f in
+                f(.default)
+                storeMessageTextInPasteboard(message.text, entities: message.textEntitiesAttribute?.entities)
+                Queue.mainQueue().after(0.2, {
+                    self?.presentToast(.copy(text: strings.Conversation_MessageCopied))
+                })
+            })))
+        }
+        if case let .channel(channel) = message.peers[message.id.peerId].flatMap(EnginePeer.init), channel.addressName != nil, !isCopyProtected {
+            items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuCopyLink, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Link"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] _, f in
+                f(.default)
+                let _ = (context.engine.messages.exportMessageLink(peerId: message.id.peerId, messageId: message.id)
+                |> deliverOnMainQueue).startStandalone(next: { link in
+                    guard let link else {
+                        return
+                    }
+                    UIPasteboard.general.string = link
+                    self?.presentToast(.linkCopied(title: nil, text: strings.Conversation_LinkCopied))
+                })
+            })))
+        }
+        if let translate = menu.translate {
+            items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuTranslate, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.contextMenu.primaryColor)
+            }, action: { _, f in
+                f(.default)
+                Queue.mainQueue().after(0.25, {
+                    translate()
+                })
+            })))
+        }
+        items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuForward, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor)
+        }, action: { _, f in
+            f(.default)
+            Queue.mainQueue().after(0.25, {
+                menu.share()
+            })
+        })))
+        // Report, as a channel's message menu has it for a reader: not for a channel the user runs (the chat's
+        // `.report` option leaves it out there too). The menu goes first, then the report's sheet, as in the chat.
+        var runsChannel = false
+        if case let .channel(channel) = message.peers[message.id.peerId].flatMap(EnginePeer.init) {
+            runsChannel = channel.flags.contains(.isCreator) || channel.adminRights != nil
+        }
+        if !runsChannel {
+            let reportedIds = menu.messageIds.isEmpty ? [message.id] : menu.messageIds
+            items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuReport, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Report"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] controller, _ in
+                controller?.dismiss(completion: {
+                    guard let self else {
+                        return
+                    }
+                    context.sharedContext.makeContentReportScreen(context: context, subject: .messages(reportedIds), forceDark: false, present: { [weak self] reportController in
+                        self?.push(reportController)
+                    }, completion: {}, requestSelectMessages: nil)
+                })
+            })))
+        }
+
+        let rawMessage = message._asMessage()
+        // The channel's own choice of reactions is in its full info, which a channel never opened has not loaded: read
+        // without it, the reactions would be every default one, and those the channel does not allow fail. It is
+        // loaded first (once; at most 2 s, then the menu opens with what there is).
+        let reactionSettingsLoaded: Signal<Void, NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.ReactionSettings(id: message.id.peerId))
+        |> mapToSignal { reactionSettings -> Signal<Void, NoError> in
+            if case .known = reactionSettings {
+                return .single(Void())
+            }
+            return context.engine.peers.fetchAndUpdateCachedPeerData(peerId: message.id.peerId)
+            |> take(1)
+            |> map { _ -> Void in
+                return Void()
+            }
+            |> timeout(2.0, queue: Queue.mainQueue(), alternate: .single(Void()))
+        }
+        let _ = (reactionSettingsLoaded
+        |> mapToSignal { _ in
+            return combineLatest(
+                peerMessageAllowedReactions(context: context, message: rawMessage),
+                topMessageReactions(context: context, message: rawMessage, subPeerId: nil)
+            )
+        }
+        |> take(1)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self, weak row] allowedReactions, topReactions in
+            guard let self, let row else {
+                return
+            }
+            var reactionItems: [ReactionContextItem] = []
+            if canAddMessageReactions(message: message), allowedReactions.allowedReactions != nil {
+                reactionItems = topReactions.map { ReactionContextItem.reaction(item: $0, icon: .none) }
+            }
+            var selectedReactions = Set<MessageReaction.Reaction>()
+            for reaction in message.effectiveReactions(isTags: false) ?? [] where reaction.isSelected {
+                if case .stars = reaction.value {
+                    continue
+                }
+                selectedReactions.insert(reaction.value)
+            }
+            // A channel allowing more than the panel shows: the panel expands to all of them, as the chat's does.
+            var getEmojiContent: ((AnimationCache, MultiAnimationRenderer) -> Signal<EmojiPagerContentComponent, NoError>)?
+            let topReactionItems: [EmojiComponentReactionItem] = reactionItems.compactMap { item in
+                if case let .reaction(reaction, _) = item {
+                    return EmojiComponentReactionItem(reaction: reaction.reaction.rawValue, file: reaction.stillAnimation)
+                }
+                return nil
+            }
+            if topReactionItems.count > 16 {
+                getEmojiContent = { animationCache, animationRenderer in
+                    return EmojiPagerContentComponent.emojiInputData(
+                        context: context,
+                        animationCache: animationCache,
+                        animationRenderer: animationRenderer,
+                        isStandalone: false,
+                        subject: .reaction(onlyTop: true),
+                        hasTrending: false,
+                        topReactionItems: topReactionItems,
+                        areUnicodeEmojiEnabled: false,
+                        areCustomEmojiEnabled: false,
+                        chatPeerId: message.id.peerId,
+                        selectedItems: Set()
+                    )
+                }
+            }
+            let contextItems = ContextController.Items(content: .list(items), context: context, reactionItems: reactionItems, selectedReactionItems: selectedReactions, animationCache: context.animationCache, alwaysAllowPremiumReactions: true, getEmojiContent: getEmojiContent)
+            let contextController = makeContextController(presentationData: self.presentationData, source: .extracted(NewsPostLiftedContentSource(sourceNode: sourceNode)), items: .single(contextItems), recognizer: nil, gesture: gesture)
+            contextController.reactionSelected = { [weak contextController] updated, isLarge in
+                let reaction = updated.reaction
+                guard let contextController else {
+                    menu.reactionSelected?(reaction, isLarge)
+                    return
+                }
+                contextController.dismiss(completion: {
+                    menu.reactionSelected?(reaction, isLarge)
+                })
+            }
+            self.currentPostMenu = contextController
+            contextController.dismissed = { [weak row] in
+                row?.contextMenuEnded()
+            }
+            self.presentInGlobalOverlay(contextController)
+        })
     }
 
     /// A sponsored post's menu (the design of 2026-11-27): Sponsor Info, then Copy, About This Ad and Report Ad, the
@@ -454,9 +635,10 @@ public final class NewsScreen: ViewController {
             })),
             .separator
         ]
-        // Compact, expanded or bubble posts: the size icon (a bubble for Bubbles) on the left (`iconPosition: .left`), the current one checked on the
-        // right, where the item draws its `additionalLeftIcon` despite the name (the rich-text editor's list items).
-        for (mode, title, iconName) in [(NewsFeedDisplayMode.compact, strings.News_Display_Compact, "Chat/Context Menu/MediaSizeCollapse"), (NewsFeedDisplayMode.expanded, strings.News_Display_Expanded, "Chat/Context Menu/MediaSizeExpand"), (NewsFeedDisplayMode.bubbles, strings.News_Display_Bubbles, "Chat/Context Menu/MessageBubble")] {
+        // Compact or expanded posts, Expanded being Bubbles (the old Expanded is not offered since 2026-12-09): the size
+        // icon on the left (`iconPosition: .left`), the current one checked on the right, where the item draws its
+        // `additionalLeftIcon` despite the name (the rich-text editor's list items).
+        for (mode, title, iconName) in [(NewsFeedDisplayMode.compact, strings.News_Display_Compact, "Chat/Context Menu/MediaSizeCollapse"), (NewsFeedDisplayMode.bubbles, strings.News_Display_Expanded, "Chat/Context Menu/MediaSizeExpand")] {
             items.append(.action(ContextMenuActionItem(text: title, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: iconName), color: theme.contextMenu.primaryColor)
             }, additionalLeftIcon: { theme in
@@ -470,6 +652,30 @@ public final class NewsScreen: ViewController {
             })))
         }
         return items
+    }
+}
+
+/// A bubble's menu lifts the bubble out of the list in place, over the blurred screen, as a chat's message menu does.
+private final class NewsPostLiftedContentSource: ContextExtractedContentSource {
+    let keepInPlace: Bool = false
+    let ignoreContentTouches: Bool = true
+    let blurBackground: Bool = true
+
+    private weak var sourceNode: ContextExtractedContentContainingNode?
+
+    init(sourceNode: ContextExtractedContentContainingNode) {
+        self.sourceNode = sourceNode
+    }
+
+    func takeView() -> ContextControllerTakeViewInfo? {
+        guard let sourceNode = self.sourceNode else {
+            return nil
+        }
+        return ContextControllerTakeViewInfo(containingItem: .node(sourceNode), contentAreaInScreenSpace: mainWindowScreenBounds)
+    }
+
+    func putBack() -> ContextControllerPutBackViewInfo? {
+        return ContextControllerPutBackViewInfo(contentAreaInScreenSpace: mainWindowScreenBounds)
     }
 }
 

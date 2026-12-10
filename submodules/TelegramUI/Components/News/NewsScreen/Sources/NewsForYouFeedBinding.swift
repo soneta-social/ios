@@ -424,6 +424,8 @@ final class NewsForYouFeedBinding {
                     title: presentationData.strings.News_Interests_Title,
                     categories: interests.categories,
                     selectedIds: self.selectedInterestIds,
+                    // In Bubbles the block is a service panel on the chat's wallpaper.
+                    chatWallpaper: environment.displayMode == .bubbles ? presentationData.chatWallpaper : nil,
                     toggle: { [weak self] id in
                         self?.toggleInterest(id)
                     }

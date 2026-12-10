@@ -18,8 +18,9 @@ public enum NewsFeedDisplayMode: Int32, Codable, Equatable {
 public struct NewsFeedSettings: Codable, Equatable {
     public var displayMode: NewsFeedDisplayMode
 
+    /// Bubbles until the user picks a mode (2026-12-09; Compact before). A stored choice is kept.
     public static var defaultSettings: NewsFeedSettings {
-        return NewsFeedSettings(displayMode: .compact)
+        return NewsFeedSettings(displayMode: .bubbles)
     }
 
     public init(displayMode: NewsFeedDisplayMode) {
@@ -28,7 +29,14 @@ public struct NewsFeedSettings: Codable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StringCodingKey.self)
-        self.displayMode = NewsFeedDisplayMode(rawValue: try container.decodeIfPresent(Int32.self, forKey: "displayMode") ?? 0) ?? .compact
+        if let rawValue = try container.decodeIfPresent(Int32.self, forKey: "displayMode") {
+            // A mode this build does not know (a later build's) reads as Compact. The old Expanded is no longer offered
+            // (2026-12-09): the menu's Expanded is Bubbles, so a stored Expanded reads as Bubbles.
+            let displayMode = NewsFeedDisplayMode(rawValue: rawValue) ?? .compact
+            self.displayMode = displayMode == .expanded ? .bubbles : displayMode
+        } else {
+            self.displayMode = NewsFeedSettings.defaultSettings.displayMode
+        }
     }
 
     public func encode(to encoder: Encoder) throws {

@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # The release build machine (docs/releases.md).
+  labels:
+    - soneta-release

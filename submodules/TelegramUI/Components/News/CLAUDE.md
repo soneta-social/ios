@@ -259,20 +259,64 @@ below Show more is marked once the text is expanded.
 ## Bubbles posts (2026-12-06)
 
 A third mode, `NewsFeedDisplayMode.bubbles` (raw value 2; an older build reads it as Compact), shows every post as its
-chat draws it: the "…" menu's third item, on the chat's wallpaper (`NewsScreenNode.wallpaperNode`, faded in with the
-mode). The header's switch maps Bubbles to Expanded's arrows (`newsDisplayModeArrows`) and goes to Compact from it.
+chat draws it, on the chat's wallpaper (`NewsScreenNode.wallpaperNode`, faded in with the mode). **Since 2026-12-09 it
+is the menu's Expanded, and the old Expanded is no longer offered**: the "…" menu has Compact and Expanded (→ Bubbles),
+the header's switch and the pinch go Compact ↔ Bubbles, `setDisplayMode` turns `.expanded` into `.bubbles`, and a
+stored Expanded (raw 1) reads as Bubbles (`NewsFeedSettings`). The old Expanded layout stays in the code for what still
+uses it: a sponsored post's row in Bubbles and the long press's preview card (shown only in `.expanded`, so unreached
+now; Bubbles previews a post in its chat, as Compact). The sections above about Expanded describe that layout. **The
+default** (`NewsFeedSettings.defaultSettings`, also for a stored entry without the key); a stored choice is kept. The
+header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
 
 - **The row is still `NewsFeedPostComponent`** (`updateBubbles`): it hides the other layouts' views and hosts one chat
   item (`NewsBubblePostContentView` in a `NewsBubbleSlot`) from `SharedAccountContext.makeChatMessageFeedBubbleItem`, at
   the row's full width: bubble background, tail, the channel's name, media, status line, reactions and the comments
   button are the chat's. `ChatMessageItemAssociatedData.isFeedBubble` gives the bubble a group chat's avatar gutter and
   its author name, as hashtag search does. A reaction's tap (`ChatMessageFeedItemActions.toggleReaction`) sets or
-  clears it (`NewsScreenNode.toggleReaction`; stars are left to the chat), the comments button opens the thread
-  (`openChannelPostComments`).
+  clears it (`NewsScreenNode.toggleReaction`), the comments button opens the thread (`openChannelPostComments`).
+  **The paid (stars) reaction works as in a channel** (2026-12-09): a tap sends one star (`sendOneStar`: the channel's
+  stars-off alert, the purchase screen under one star, the pending star's undo toast adding up stars sent in a row), a
+  long press opens `ChatSendStarsScreen` (`ChatMessageFeedItemActions.openStarsReaction`, from the bubble's
+  `openMessageReactionContextMenu`). The long press reaches the button because the bubble claims it
+  (`ChatMessageBubbleItemNode.ownsGesture`, called by the feed only); otherwise the row's post menu took it. Not done:
+  the chat's flying-star animation onto the button.
+- **A bubble's long press is a channel message's menu** (2026-12-09), with no preview: the menu lifts the bubble's
+  own context source, as a chat's message menu does (`NewsPostMenu.Preview.lifted`, the row's
+  `bubbleContextSourceNode`, the chat item's `getMessageContextSourceNode`; `NewsPostLiftedContentSource`), not the
+  row: lifting the row, a post taller than the screen covered the menu and shifted right, while the bubble's own
+  source gets the chat's handling (the bubble scrolls, the menu stays below it). The row is not extracted, so the
+  menu's end reaches it through `contextMenuEnded`. Above it the channel's reactions (`peerMessageAllowedReactions` /
+  `topMessageReactions`, as the chat reads them). **The channel's own set lives in its full info**, which a channel
+  never opened has not loaded: read without it, they are every default reaction and the ones the channel does not
+  allow fail on the server, so the menu loads it first (`fetchAndUpdateCachedPeerData`, at most 2 s). Over 16, the
+  panel expands to all of them (`getEmojiContent`, `.reaction(onlyTop: true)`). A chosen reaction goes to
+  `toggleReaction`, the stars to `sendOneStar`, their large one to the stars sheet. Below: For you's Interesting and
+  Not Interested, then Copy, Copy Link (a public channel's), Translate, Forward (the post's Share) and Report (the
+  chat's report sheet, `makeContentReportScreen` for the post's messages; not in a channel the user runs)
+  (`NewsScreen.openLiftedPostMenu`). Compact keeps the chat preview.
+- **A post's buttons stand on the wallpaper's plates**, as in a chat: `NewsScreenNode.wallpaperNode` gets the chat's
+  bubble theme (`updateBubbleTheme`, at its creation and on a theme change, as `ChatControllerNode` does). Without it
+  `hasBubbleBackground` is false, `makeFreeBackground` gives nothing and only the buttons' white titles showed.
 - **The avatar** is a bottom-edge floating run attachment (`NewsBubbleAvatarAttachedItem`, 34 pt at x 7, the chat's),
   keyed by the channel. Row height and avatar geometry: `NewsBubblePostLayout.swift` (NewsFeedSupport, tested).
 - **A switch into or out of Bubbles crossfades**, with no morph (`touchesBubbles` in `update`).
-- **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay.
+- **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay. On the wallpaper
+  the row stands on a card (`drawsBubbleCard`, 2026-12-09): the incoming bubble's fill and `mainRadius`, 6 pt in from
+  the row's sides and a bubble's spacing above the next row, in `contentView` (it lifts and swipes with the row); the
+  row grows by `NewsBubbleCardMetrics.extraBottomInset` for the card's foot, and draws no separator. A bubble, as the
+  chat draws an ad, rather than a panel.
+- **The interests block is a service panel** in Bubbles (`NewsInterestsBlockComponent.chatWallpaper`, 2026-12-09), as
+  the empty chat's (`ChatEmptyNode`): the date bubble's fill (`selectDateFillStaticColor`, blurred where
+  `dateFillNeedsBlur`), 20 pt corners, 8 pt in from the row's sides, the service text colour; its chips take that
+  panel's button colours (`NewsInterestChipServiceColors`: 12 % black, white in a dark theme; selected, the service
+  text colour under dark text), and the block draws no separator.
+- **A long post is cut, as in Expanded** (2026-12-09): the same `newsCollapsedCut` and line limit, at the bubble's
+  text width (`newsBubbleTextWidth`: a broadcast channel's full-width bubble without the share button, the chat's
+  insets), on the same `expandedTextPosts`. Show more is part of the bubble's text: after the cut's … and a line break,
+  a text link to `newsBubbleShowMoreUrl`, which the bubble's `openUrl` turns into `toggleTextExpanded`; the row's
+  `open()` shows the rest too, and `textExpansionGrowth` / `readMetricsSubject` report the cut. A link preview, media
+  and reactions stay where the chat draws them; the rest of the text appears with the row's height on the pass's
+  spring, with no reveal of its own.
 - Not yet checked on screen from recorded frames.
 
 ## The feeds fly on the render server; what follows them is recorded (2026-11-20)
