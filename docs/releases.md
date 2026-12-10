@@ -33,7 +33,8 @@ Soneta's own commits since the previous tag (upstream's are left out).
 ## Telegram API keys
 
 Soneta has its own `api_id` and `api_hash` (my.telegram.org/apps). They are not in this public repository:
-`build-system/appstore-configuration.json` keeps upstream's (`api_id` 8, Telegram's own), and
+`build-system/appstore-configuration.json` keeps upstream's (`api_id` 8, Telegram's own), Soneta's configurations have
+none, and
 `build-system/Make/ApiCredentials.py` replaces them in every `Make.py` build and test run, from the first of:
 
 1. `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in the environment. The release workflows set them from the repository
@@ -47,16 +48,19 @@ Changing a secret: `gh secret set TELEGRAM_API_HASH -R soneta-social/ios` (it as
 
 ## What the .ipa is
 
-Until Soneta has its own team id, bundle ids and profiles, the release is built with
-`build-system/fake-codesigning`: Telegram's bundle ids (`ph.telegra.Telegraph`) and profiles signed by the
-self-signed certificate beside them. Make.py's `--adHocCodesigning` makes rules_apple sign ad hoc, so the
+The release is built with `build-system/soneta-release-configuration.json`: Soneta's bundle id (`social.soneta.ios`) and
+team, iCloud and Siri off. Its profiles, `build-system/fake-codesigning/soneta`, are placeholders signed by the
+self-signed certificate of `build-system/fake-codesigning`, not Apple's: a real development profile names the
+developer's devices, and the .ipa is public. Make.py's `--adHocCodesigning` makes rules_apple sign ad hoc, so the
 certificate need not be in any keychain. The .ipa installs on no device as it is: it is to be re-signed with the
-user's own certificate and profiles. TestFlight follows once the fork's own signing exists.
+user's own certificate and profiles. For a build on your own phone see "On your own iPhone" below; TestFlight needs an
+App Store distribution certificate and profiles, which the workflow does not have yet.
 
 rules_apple refuses an expired profile whatever its entitlements validation mode (plisttool's
 `_sanity_check_profile`), and upstream's fake profiles expired on 2026-10-30. `build-system/Make/RefreshFakeProfiles.py`
-moves their expiry date forward (to 2036-12-10 on 2026-12-10) and signs them again with openssl. If an upstream merge
-brings expired profiles back, run it again.
+moves their expiry date forward (to 2036-12-10 on 2026-12-10), signs them again with openssl and makes Soneta's from
+them (`--soneta-only`: only those). If an upstream merge brings expired profiles back, run it again; also run it after
+changing the bundle id or team in the release configuration.
 
 ## On your own iPhone
 
