@@ -1,5 +1,5 @@
 # Builds a release from its vX.Y.Z tag and publishes it as a GitHub release: the .ipa (release_arm64, signed ad hoc
-# with build-system/fake-codesigning's profiles, to be re-signed before installing) and its dSYMs.
+# with build-system/fake-codesigning/soneta's placeholder profiles, to be re-signed before installing) and its dSYMs.
 # Called by release.yml; also runs when someone with write access pushes a v* tag. A tag the release workflow pushes
 # does not start it again (GITHUB_TOKEN pushes start no workflows).
 #
@@ -66,7 +66,7 @@ jobs:
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
         run: |
           set -euo pipefail
-          # Without them Make.py would build with the keys in appstore-configuration.json, Telegram's.
+          # soneta-release-configuration.json has none.
           if [ -z "$TELEGRAM_API_ID" ] || [ -z "$TELEGRAM_API_HASH" ]; then
             echo "::error::The TELEGRAM_API_ID and TELEGRAM_API_HASH secrets are not set (docs/releases.md)"
             exit 1
@@ -74,8 +74,8 @@ jobs:
           rm -rf "$RUNNER_TEMP/release"
           python3 -u build-system/Make/Make.py --overrideXcodeVersion --cacheDir "$HOME/telegram-bazel-cache" \
             build \
-            --configurationPath build-system/appstore-configuration.json \
-            --codesigningInformationPath build-system/fake-codesigning \
+            --configurationPath build-system/soneta-release-configuration.json \
+            --codesigningInformationPath build-system/fake-codesigning/soneta \
             --adHocCodesigning \
             --buildNumber="$BUILD_NUMBER" \
             --configuration=release_arm64 \
