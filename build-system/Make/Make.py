@@ -12,6 +12,7 @@ import glob
 from BuildEnvironment import resolve_executable, call_executable, run_executable_with_output, BuildEnvironmentVersions, BuildEnvironment
 from ProjectGeneration import generate
 from BazelLocation import locate_bazel
+import ApiCredentials
 from BuildConfiguration import CodesigningSource, GitCodesigningSource, DirectoryCodesigningSource, XcodeManagedCodesigningSource, BuildConfiguration, build_configuration_from_json
 import RemoteBuild
 import TartBuild
@@ -484,6 +485,16 @@ def resolve_configuration(base_path, bazel_command_line: BazelCommandLine, argum
     os.makedirs(configuration_repository_path, exist_ok=True)
 
     build_configuration = build_configuration_from_json(path=arguments.configurationPath)
+    try:
+        api_credentials = ApiCredentials.load()
+    except ValueError as error:
+        print('Telegram API keys: {}'.format(error))
+        sys.exit(1)
+    if api_credentials is not None:
+        build_configuration.api_id, build_configuration.api_hash, api_source = api_credentials
+        print('Telegram API keys: from {}'.format(api_source))
+    else:
+        print('Telegram API keys: from {} (no own keys, see docs/releases.md)'.format(arguments.configurationPath))
 
     with open(configuration_repository_path + '/WORKSPACE', 'w+') as file:
         pass

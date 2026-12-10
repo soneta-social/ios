@@ -15,6 +15,11 @@ on:
       tag:
         type: string
         required: true
+    secrets:
+      TELEGRAM_API_ID:
+        required: true
+      TELEGRAM_API_HASH:
+        required: true
 
 permissions:
   contents: write
@@ -56,9 +61,16 @@ jobs:
 
       - name: Build
         env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
         run: |
           set -euo pipefail
+          # Without them Make.py would build with the keys in appstore-configuration.json, Telegram's.
+          if [ -z "$TELEGRAM_API_ID" ] || [ -z "$TELEGRAM_API_HASH" ]; then
+            echo "::error::The TELEGRAM_API_ID and TELEGRAM_API_HASH secrets are not set (docs/releases.md)"
+            exit 1
+          fi
           rm -rf "$RUNNER_TEMP/release"
           python3 -u build-system/Make/Make.py --overrideXcodeVersion --cacheDir "$HOME/telegram-bazel-cache" \
             build \
