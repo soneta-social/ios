@@ -30,6 +30,21 @@ The build checks the tag against versions.json, builds `release_arm64` and publi
 "Soneta X.Y.Z (build)" with `Soneta-X.Y.Z-<build>.ipa`, `Soneta-X.Y.Z-<build>-dSYMs.zip` and notes listing
 Soneta's own commits since the previous tag (upstream's are left out).
 
+## Telegram API keys
+
+Soneta has its own `api_id` and `api_hash` (my.telegram.org/apps). They are not in this public repository:
+`build-system/appstore-configuration.json` keeps upstream's (`api_id` 8, Telegram's own), and
+`build-system/Make/ApiCredentials.py` replaces them in every `Make.py` build and test run, from the first of:
+
+1. `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in the environment. The release workflows set them from the repository
+   secrets of the same names, and fail before tagging when one is missing.
+2. `~/.config/soneta/telegram-api.json`, for local builds: `{"api_id": "…", "api_hash": "…"}`, mode 600.
+
+With neither, the build uses the configuration file's pair and says so ("Telegram API keys: from …" in its output). The
+secrets keep the keys out of git and the logs, not out of the app: an `api_hash` can be read from any shipped .ipa.
+
+Changing a secret: `gh secret set TELEGRAM_API_HASH -R soneta-social/ios` (it asks for the value).
+
 ## What the .ipa is
 
 Until Soneta has its own team id, bundle ids and profiles, the release is built with

@@ -239,7 +239,8 @@ children's bounds, so such a text must not sit in one. The technique and where C
 
 Soneta's version is versions.json `"app"`, its own `MAJOR.MINOR.PATCH`, not Telegram's; a release is the tag `vX.Y.Z`,
 made by the Release workflow (`.github/workflows/release.yml`) and built on a self-hosted runner as an ad hoc signed
-.ipa: [`docs/releases.md`](docs/releases.md). No workflow on that runner may trigger on pull requests.
+.ipa: [`docs/releases.md`](docs/releases.md). No workflow on that runner may trigger on pull requests. Soneta's Telegram
+`api_id`/`api_hash` come from the environment or `~/.config/soneta/telegram-api.json`; never commit them.
 
 ### CI builds and external downloads
 
