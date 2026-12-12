@@ -403,7 +403,7 @@
 
 // Tour
 "Tour.Title1" = "Soneta";
-"Tour.Text1" = "The world's **fastest** messaging app.\nIt is **free** and **secure**.";
+"Tour.Text1" = "An unofficial app for **Telegram**,\nbuilt on the Telegram API.";
 
 "Tour.Title2" = "Fast";
 "Tour.Text2" = "**Soneta** delivers messages\nfaster than any other application.";
