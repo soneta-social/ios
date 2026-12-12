@@ -53,8 +53,8 @@ team, iCloud and Siri off. Its profiles, `build-system/fake-codesigning/soneta`,
 self-signed certificate of `build-system/fake-codesigning`, not Apple's: a real development profile names the
 developer's devices, and the .ipa is public. Make.py's `--adHocCodesigning` makes rules_apple sign ad hoc, so the
 certificate need not be in any keychain. The .ipa installs on no device as it is: it is to be re-signed with the
-user's own certificate and profiles. For a build on your own phone see "On your own iPhone" below; TestFlight needs an
-App Store distribution certificate and profiles, which the workflow does not have yet.
+user's own certificate and profiles. For a build on your own phone see "On your own iPhone" below, for TestFlight
+"TestFlight" below.
 
 rules_apple refuses an expired profile whatever its entitlements validation mode (plisttool's
 `_sanity_check_profile`), and upstream's fake profiles expired on 2026-10-30. `build-system/Make/RefreshFakeProfiles.py`
@@ -82,6 +82,36 @@ stage="$(mktemp -d)" && unzip -q bazel-bin/Telegram/Telegram.ipa -d "$stage"
 xcrun devicectl device install app --device <udid> "$stage/Payload/Telegram.app"
 xcrun devicectl device process launch --device <udid> social.soneta.ios
 ```
+
+## TestFlight
+
+Soneta's App Store Connect record is `social.soneta.ios`, Apple ID 6846444051 (`appstore_id` in the release
+configuration). Uploads are signed with an Apple Distribution certificate and App Store profiles, made through the App
+Store Connect API with a team key (role App Manager):
+
+1. The key, once: App Store Connect ▸ Users and Access ▸ Integrations ▸ App Store Connect API. Its file goes to
+   `~/.config/soneta/AuthKey_<key id>.p8` and its ids to `~/.config/soneta/appstore-connect.json`
+   (`{"key_id": "…", "issuer_id": "…", "key_path": "~/.config/soneta/AuthKey_<key id>.p8"}`), both mode 600.
+2. The certificate and profiles, once a year: `build-system/Make/AppStoreSigning.py` (its header has the command). The
+   certificate is created once; its private key stays in `~/.config/soneta/appstore-signing/certs` (a .p12 and its
+   random password). It is installed in a keychain of its own, `~/.config/soneta/appstore-signing/signing.keychain-db`,
+   which lets codesign use the key without asking: from the login keychain codesign waits for an "allow access"
+   dialog, and the build's signing step fails after 15 minutes. That keychain locks at every restart: run
+   `AppStoreSigning.py --configurationPath … --unlockKeychain` before building. The App IDs and their App Group come
+   from "On your own iPhone".
+3. Build and upload:
+
+```sh
+python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir ~/telegram-bazel-cache build \
+  --configurationPath build-system/soneta-release-configuration.json \
+  --codesigningInformationPath ~/.config/soneta/appstore-signing \
+  --buildNumber="$(python3 build-system/Make/ReleaseVersion.py build-number)" --configuration=release_arm64
+API_PRIVATE_KEYS_DIR=~/.config/soneta xcrun altool --upload-app -f bazel-bin/Telegram/Telegram.ipa -t ios \
+  --apiKey <key id> --apiIssuer <issuer id>
+```
+
+The app's privacy manifest, `Telegram/Telegram-iOS/PrivacyInfo.xcprivacy`, declares the required-reason APIs the code
+calls; a new one (`developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api`) goes there.
 
 ## The runner
 

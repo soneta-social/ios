@@ -266,6 +266,12 @@ strip_framework = select({
     "//conditions:default": ":StripFramework",
 })
 
+# The app's privacy manifest: the required-reason APIs it calls, at the bundle's root (App Store uploads need it).
+filegroup(
+    name = "PrivacyManifest",
+    srcs = ["Telegram-iOS/PrivacyInfo.xcprivacy"],
+)
+
 filegroup(
     name = "AppResources",
     srcs = glob([
@@ -2055,6 +2061,7 @@ ios_application(
     ],
     resources = [
         ":LaunchScreen",
+        ":PrivacyManifest",
         #":DefaultAppIcon",
     ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
     frameworks = [
