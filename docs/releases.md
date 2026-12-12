@@ -110,6 +110,11 @@ API_PRIVATE_KEYS_DIR=~/.config/soneta xcrun altool --upload-app -f bazel-bin/Tel
   --apiKey <key id> --apiIssuer <issuer id>
 ```
 
+TestFlight's tester groups are "Soneta Team" (internal, every build) and "Public Beta" (external, after Beta App Review).
+The privacy policy that TestFlight and the store link to is `privacy.md` of
+[soneta-social/soneta-social.github.io](https://github.com/soneta-social/soneta-social.github.io), served at
+https://soneta-social.github.io/privacy/: change it there when the app starts handling data differently.
+
 The app's privacy manifest, `Telegram/Telegram-iOS/PrivacyInfo.xcprivacy`, declares the required-reason APIs the code
 calls; a new one (`developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api`) goes there.
 
