@@ -522,7 +522,13 @@ After github.com/IlyaGrshin/FeedPrototype (GPL-2.0, commit 535d3c1). Its strings
   data), per period on first show and the shown one every minute. The card appears once the first period's candles
   are in and never for a ticker neither exchange trades (`USDT` itself included). Price, change over the period or
   at the scrubbed candle, the chart (line or candles, `NewsPriceChart`, FeedPrototype's `PriceChart` vendored), 1D /
-  1W / 1M / 1Y. No "Buy". The search's empty state waits while the card is loading.
+  1W / 1M / 1Y. No "Buy". The search's empty state waits while the card is loading. **The coin's logo** is Binance's
+  static CDN's by ticker (`newsBinanceLogoUrl`, asked at once, so a Binance coin's logo is in the card's first frame;
+  403 without one), else CoinGecko's public search (`newsParseCoinGeckoLogoUrl`: the best ranked coin of that symbol
+  within the top 2000, never an unranked one: a ticker's namesakes are many), asked only once the candles have come,
+  so a ticker typed letter by letter is not looked up at each letter (CoinGecko answers a few requests a minute).
+  The ticker's letters on an accent disc stand in until then and for a coin neither has; logos and the tickers
+  CoinGecko answered for without one are kept for the session.
 - **The tuning panel** (the header's leading sparkles button, `NewsTuneButtonComponent`; `NewsFeedTuningPanel.swift`)
   is a context menu's custom page out of the button, across the screen (the menu gives a custom page the screen's
   width and keeps a reference menu 16 pt from its edges, so the panel takes the width less those): one slider per row whose shares always add up to 100 %
@@ -535,9 +541,11 @@ After github.com/IlyaGrshin/FeedPrototype (GPL-2.0, commit 535d3c1). Its strings
   `NewsReloadTracker` ends the reload, its 5 s timeout included), at most 10 s. The work starts on the screen whoever
   listens (`applyTuning` returns only its end), so a tap outside closing the panel mid-way still applies the mix. Then
   the bubbles merge into a blue drop, which swells with a drawn checkmark ("Your feed is ready"), Telegram's shockwave
-  (`SpaceWarpNodeImpl` as an overlay on the window, not under Reduce Motion) runs out of it, and the menu folds 1.5 s
-  later. The warp bends its content node and is black where that is empty, so it bends a snapshot of the window and
-  fades out as the wave ends. **The mix is stored as a list of entries**: Postbox's Codable encoder traps on a
+  (`SpaceWarpNodeImpl`, not under Reduce Motion) runs out of it, and the menu folds 1.5 s later. The warp bends its
+  content node and is black where that is empty, so it bends a snapshot and fades out as the wave ends. **It goes
+  under the menu**: over the tab bar controller's view (the tabs and the bar), which the navigation controller keeps
+  below the global overlay the menu is in, and the snapshot is that view's. Over the window (until 2026-12-14) its
+  still picture covered the live panel for 1.35 s, the checkmark caught half drawn, which read as a stall. **The mix is stored as a list of entries**: Postbox's Codable encoder traps on a
   dictionary of numbers (`testAMixSurvivesPostboxStorage`; a JSON round trip does not catch it). Rows by source:
   - **server**: the server's interest categories; the server takes a topic only on or off, so a row at 5 % or more
     is selected (`newsMixSelectedTopics`) through `NewsForYouFeedBinding.applyInterests`, which then reloads For you.
@@ -550,10 +558,14 @@ After github.com/IlyaGrshin/FeedPrototype (GPL-2.0, commit 535d3c1). Its strings
   (`NewsTabBarMinimize`, tested; 24 pt of travel, always whole in the top 80 pt). The travel is followed on the
   first loaded row (`NewsFeedListView.scrollTravel`): deep in the feed row 0 is not loaded and the offset from the
   top is unknown. A flight reports nothing until it ends, so a fling folds or unfolds as it lands. `TabBarController
-  .updateIsTabBarMinimized` → `TabBarComponent.isMinimized`, which folds the tabs as for an active search but keeps
-  the circle at the bar's leading end; a tap on it unfolds (`expand`), another tab unfolds it, and News starts whole
-  at every appear and page switch. Minimized, the strip beside the circle passes touches to the content. Not the
-  vertical bar (iPhone Duo). A circle tap does not tell News, so the next fold needs a scroll up first.
+  .updateIsTabBarMinimized` → `TabBarComponent.isMinimized`, which folds the tabs as for an active search but into a
+  circle at the **trailing** edge, the bar's side inset from the screen's (`tabBarMinimizedCircleOrigin`; since
+  2026-12-14, at the leading end of the bar it was in the feed's way). A bar narrower than the screen keeps its size and
+  place, so the circle stands past its end: its glass container reaches out to it and `point(inside:)` takes its
+  touches. The capsule closes toward the circle over the other tabs, which stay where they were as they fade. A tap
+  on it unfolds (`expand`), another tab unfolds it, and News starts whole at every appear and page switch. Minimized,
+  the strip beside the circle passes touches to the content. Not the vertical bar (iPhone Duo). A circle tap does not
+  tell News, so the next fold needs a scroll up first.
 
 ## Spoilers: a tap reveals them (2026-11-25)
 

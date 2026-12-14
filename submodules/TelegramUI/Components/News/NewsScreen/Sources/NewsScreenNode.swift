@@ -1015,23 +1015,30 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// The panel's checkmark sends a shockwave over the screen (Telegram's `SpaceWarpNodeImpl`, as when stars land on a
     /// post): the reloaded feed ripples under the panel.
     private func playTuningRipple(from sourceView: UIView) {
-        guard !self.presentationData.reduceMotion, !UIAccessibility.isReduceMotionEnabled, let window = self.view.window else {
+        guard !self.presentationData.reduceMotion, !UIAccessibility.isReduceMotionEnabled, let controller = self.controller else {
             return
         }
-        let origin = sourceView.convert(CGPoint(x: sourceView.bounds.midX, y: sourceView.bounds.midY), to: window)
+        // Under the menu: over the tab bar controller's view (the tabs and their bar), which the navigation controller
+        // keeps below the global overlay the menu is presented in. Over the window, the still picture covered the live
+        // panel, its checkmark caught half drawn until the wave had faded.
+        let host: UIView = (controller.parent as? TabBarController)?.view ?? controller.view
+        guard host.window != nil else {
+            return
+        }
+        let origin = sourceView.convert(CGPoint(x: sourceView.bounds.midX, y: sourceView.bounds.midY), to: host)
         let cornerRadius = self.validLayout?.layout.deviceMetrics.screenCornerRadius ?? 0.0
-        // The warp bends a still picture of the window (the node bends its content node and is black where that is
-        // empty), which fades as the wave ends.
-        guard let snapshot = window.snapshotView(afterScreenUpdates: false) else {
+        // The warp bends a still picture of the screen under the menu (the node bends its content node and is black
+        // where that is empty), which fades as the wave ends.
+        guard let snapshot = host.snapshotView(afterScreenUpdates: false) else {
             return
         }
         let warp = SpaceWarpNodeImpl()
         warp.isUserInteractionEnabled = false
-        warp.frame = window.bounds
-        snapshot.frame = window.bounds
+        warp.frame = host.bounds
+        snapshot.frame = host.bounds
         warp.contentNode.view.addSubview(snapshot)
-        window.addSubview(warp.view)
-        warp.update(size: window.bounds.size, cornerRadius: cornerRadius, transition: .immediate)
+        host.addSubview(warp.view)
+        warp.update(size: host.bounds.size, cornerRadius: cornerRadius, transition: .immediate)
         warp.triggerRipple(at: origin)
         Queue.mainQueue().after(1.1, { [weak warp] in
             guard let warp else {

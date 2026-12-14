@@ -11,9 +11,9 @@ import NewsFeedSupport
 import NewsPriceChart
 
 /// A cashtag's market (FeedPrototype's `$GRAM` card): the candles of each period the card has shown, loaded from
-/// Bybit's public spot API, Binance's public market data if Bybit fails (`NewsMarket.swift`). Telegram's API has no
-/// market data. Owned by the search for the cashtag it shows; the card only reads it and reports the user's choices,
-/// so its state survives CoreList recycling the card's view.
+/// Bybit's public spot API, Binance's public market data if Bybit fails (`NewsMarket.swift`), and the coin's logo.
+/// Telegram's API has no market data. Owned by the search for the cashtag it shows; the card only reads it and reports
+/// the user's choices, so its state survives CoreList recycling the card's view.
 final class NewsMarketModel {
     enum Status {
         /// The first period's candles are on their way: no card yet.
@@ -31,6 +31,9 @@ final class NewsMarketModel {
     private(set) var candles: [NewsMarketPeriod: [NewsMarketCandle]] = [:]
     /// The exchange the shown candles came from.
     private(set) var exchange: String?
+    /// The coin's logo: Binance's, else CoinGecko's best ranked coin of the ticker (`newsParseCoinGeckoLogoUrl`). Nil
+    /// while it loads and for a coin neither has, when the card shows the ticker's letters.
+    private(set) var logo: UIImage?
     /// Bumped on every change, so a card component built from the model compares unequal.
     private(set) var version = 0
     /// The card has drawn its chart up from the axis once; it does not again when the list makes its view anew.
@@ -40,6 +43,21 @@ final class NewsMarketModel {
     private var tasks: [URLSessionDataTask] = []
     private var refreshTimer: Foundation.Timer?
     private var loading = Set<NewsMarketPeriod>()
+
+    private enum LogoLoad {
+        case none
+        case binance
+        /// Binance has no logo: CoinGecko is asked once the candles have come.
+        case waitingForMarket
+        case coinGecko
+        case done
+    }
+    private var logoLoad: LogoLoad = .none
+
+    /// Logos by ticker for the session, and the tickers found to have none: the search makes a model per query, and
+    /// CoinGecko answers only a few requests a minute.
+    private static let logos = NSCache<NSString, UIImage>()
+    private static var tickersWithoutLogo = Set<String>()
 
     /// The fallback is short: a blocked network holds a request until it times out.
     private static let session: URLSession = {
@@ -55,6 +73,7 @@ final class NewsMarketModel {
         }
         self.ticker = ticker
         self.symbol = symbol
+        self.logo = NewsMarketModel.logos.object(forKey: ticker as NSString)
     }
 
     deinit {
@@ -64,6 +83,7 @@ final class NewsMarketModel {
     /// Loads the shown period, and again every minute while the card exists, so the last candle follows the price.
     func start() {
         self.load(self.period)
+        self.loadLogo()
         self.refreshTimer?.invalidate()
         self.refreshTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true, block: { [weak self] _ in
             guard let self, self.status == .loaded else {
@@ -81,6 +101,9 @@ final class NewsMarketModel {
         }
         self.tasks.removeAll()
         self.loading.removeAll()
+        if self.logoLoad != .done {
+            self.logoLoad = .none
+        }
     }
 
     func select(period: NewsMarketPeriod) {
@@ -142,17 +165,92 @@ final class NewsMarketModel {
         self.exchange = exchange
         self.status = .loaded
         self.changed()
+        self.loadLogoFallback()
     }
 
-    private func fetch(url: String, parse: @escaping (Data) -> [NewsMarketCandle]?, completion: @escaping ([NewsMarketCandle]?) -> Void) {
+    /// Binance's logo by the ticker, from the start: most cashtags are Binance's coins, whose logo is then in the card's
+    /// first frame. Without one, CoinGecko's search names it (`loadLogoFallback`), once the candles show the ticker
+    /// trades: a query typed letter by letter is not looked up there at every letter.
+    private func loadLogo() {
+        let ticker = self.ticker
+        guard self.logo == nil, self.logoLoad == .none, !NewsMarketModel.tickersWithoutLogo.contains(ticker) else {
+            return
+        }
+        self.logoLoad = .binance
+        self.fetch(url: newsBinanceLogoUrl(ticker: ticker), parse: newsMarketDecodeLogo, completion: { [weak self] image in
+            // `stop()` cancels the requests, which then answer nil: each step goes on only while its load is current.
+            guard let self, self.logoLoad == .binance else {
+                return
+            }
+            if let image {
+                self.received(logo: image)
+            } else {
+                self.logoLoad = .waitingForMarket
+                if self.status == .loaded {
+                    self.loadLogoFallback()
+                }
+            }
+        })
+    }
+
+    private func loadLogoFallback() {
+        let ticker = self.ticker
+        guard self.logoLoad == .waitingForMarket else {
+            return
+        }
+        self.logoLoad = .coinGecko
+        // An answer that is no search result (a rate limit's page) is nil; one without the coin is `.some(nil)`.
+        self.fetch(url: newsCoinGeckoSearchUrl(ticker: ticker), parse: { data -> String?? in
+            guard (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+                return nil
+            }
+            return .some(newsParseCoinGeckoLogoUrl(data, ticker: ticker))
+        }, completion: { [weak self] answer in
+            guard let self, self.logoLoad == .coinGecko else {
+                return
+            }
+            guard let answer else {
+                self.logoLoad = .done
+                return
+            }
+            guard let url = answer else {
+                self.logoLoad = .done
+                NewsMarketModel.tickersWithoutLogo.insert(ticker)
+                return
+            }
+            self.fetch(url: url, parse: newsMarketDecodeLogo, completion: { [weak self] image in
+                guard let self, self.logoLoad == .coinGecko else {
+                    return
+                }
+                if let image {
+                    self.received(logo: image)
+                } else {
+                    self.logoLoad = .done
+                }
+            })
+        })
+    }
+
+    private func received(logo: UIImage) {
+        self.logoLoad = .done
+        NewsMarketModel.logos.setObject(logo, forKey: self.ticker as NSString)
+        self.logo = logo
+        self.changed()
+    }
+
+    /// `parse` runs on the session's queue, given the body of a 2xx answer only.
+    private func fetch<T>(url: String, parse: @escaping (Data) -> T?, completion: @escaping (T?) -> Void) {
         guard let url = URL(string: url) else {
             completion(nil)
             return
         }
-        let task = NewsMarketModel.session.dataTask(with: url, completionHandler: { data, _, _ in
-            let candles = data.flatMap(parse)
+        let task = NewsMarketModel.session.dataTask(with: url, completionHandler: { data, response, _ in
+            var result: T?
+            if let data, let response = response as? HTTPURLResponse, (200 ..< 300).contains(response.statusCode) {
+                result = parse(data)
+            }
             DispatchQueue.main.async {
-                completion(candles)
+                completion(result)
             }
         })
         self.tasks.removeAll(where: { $0.state == .completed })
@@ -210,6 +308,7 @@ final class NewsMarketCardComponent: Component {
         private var component: NewsMarketCardComponent?
         private var appliedVersion: Int?
         private var appliedTheme: PresentationTheme?
+        private var appliedLogo: UIImage?
         private var scrubIndex: Int?
 
         override init(frame: CGRect) {
@@ -218,6 +317,7 @@ final class NewsMarketCardComponent: Component {
 
             self.iconView.layer.cornerRadius = Layout.iconSize / 2.0
             self.iconView.clipsToBounds = true
+            self.iconView.contentMode = .scaleAspectFill
             self.addSubview(self.iconView)
 
             self.styleButton.layer.cornerRadius = Layout.controlsHeight / 2.0
@@ -278,7 +378,21 @@ final class NewsMarketCardComponent: Component {
                 self.styleButton.backgroundColor = theme.rootController.navigationBar.segmentedBackgroundColor
                 self.separator.backgroundColor = theme.list.itemPlainSeparatorColor
             }
-            if isNewModel || themeChanged {
+            if let logo = model.logo {
+                if isNewModel || self.appliedLogo !== logo {
+                    let hadLogo = self.appliedLogo != nil
+                    self.appliedLogo = logo
+                    if animated && !hadLogo {
+                        // In over the letters.
+                        UIView.transition(with: self.iconView, duration: 0.25, options: [.transitionCrossDissolve], animations: {
+                            self.iconView.image = logo
+                        })
+                    } else {
+                        self.iconView.image = logo
+                    }
+                }
+            } else if isNewModel || themeChanged || self.appliedLogo != nil {
+                self.appliedLogo = nil
                 self.iconView.image = newsMarketIcon(ticker: model.ticker, color: theme.list.itemAccentColor)
             }
             self.styleIconView.image = (model.style == .line ? newsMarketCandlesIcon : newsMarketLineIcon)?.withRenderingMode(.alwaysTemplate)
@@ -489,7 +603,16 @@ private func newsMarketDateText(_ time: Double, period: NewsMarketPeriod) -> Str
     }
 }
 
-/// The ticker's first letters on a disc of the accent colour: the exchanges' logos are theirs to show, not ours.
+/// A logo's image, decoded for display (off the main thread), or nil for a body that is no image.
+private func newsMarketDecodeLogo(_ data: Data) -> UIImage? {
+    guard let image = UIImage(data: data) else {
+        return nil
+    }
+    return image.preparingForDisplay() ?? image
+}
+
+/// The ticker's first letters on a disc of the accent colour: the card's icon while the coin's logo loads, and for a
+/// coin without one.
 private func newsMarketIcon(ticker: String, color: UIColor) -> UIImage? {
     let size = CGSize(width: 40.0, height: 40.0)
     return generateImage(size, rotatedContext: { size, context in

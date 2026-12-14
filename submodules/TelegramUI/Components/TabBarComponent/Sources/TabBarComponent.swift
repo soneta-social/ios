@@ -502,8 +502,9 @@ public final class TabBarComponent: Component {
     /// items share the available width (`tabBarItemsLayout`), as where iOS would switch to its wide bar.
     public let usesSystemLayout: Bool
     /// The bar folded to a circle showing the selected tab, as iOS 26's tab bar minimizes on scroll (a tab asks for it,
-    /// News as its feed scrolls down): the tabs fold as for an active search, but the circle stays at the bar's leading
-    /// end, and a tap on it calls `expand`. The horizontal bar only.
+    /// News as its feed scrolls down): the tabs fold as for an active search, but into a circle at the trailing end of
+    /// the width the bar is centred in (`tabBarMinimizedCircleOrigin`: the bar's side inset from the screen's edge), and
+    /// a tap on it calls `expand`. The horizontal bar only.
     public let isMinimized: Bool
     public let expand: (() -> Void)?
 
@@ -578,7 +579,7 @@ public final class TabBarComponent: Component {
     }
 
     /// The tabs fold into the selected one's circle: for an active search (the circle hides off the leading edge) or
-    /// minimized (it stays).
+    /// minimized (it stays, at the trailing end).
     fileprivate var isFolded: Bool {
         return self.search?.isActive == true || self.isMinimizedOnAxis
     }
@@ -818,6 +819,17 @@ public final class TabBarComponent: Component {
             }
         }
         
+        /// Minimized, the circle may stand past the bar's own bounds (`tabBarMinimizedCircleOrigin`), and is still the bar's.
+        override public func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            if super.point(inside: point, with: event) {
+                return true
+            }
+            if self.component?.isMinimizedOnAxis == true, self.component?.search?.isActive != true {
+                return self.contextGestureContainerView.convert(self.contextGestureContainerView.bounds, to: self).contains(point)
+            }
+            return false
+        }
+
         override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
             let result = super.hitTest(point, with: event)
             // Minimized, the strip beside the circle is the content's.
@@ -914,6 +926,8 @@ public final class TabBarComponent: Component {
         func update(component: TabBarComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
             let innerInset: CGFloat = 4.0
             let isSystemLayout = component.axis == .horizontal && !component.isCompact && component.usesSystemLayout
+            // The whole width between the bar's side insets, where a minimized bar's circle goes to the trailing end.
+            let containerWidth = availableSize.width
             let availableSize = CGSize(width: isSystemLayout ? availableSize.width : min(500.0, availableSize.width), height: availableSize.height)
 
             let previousComponent = self.component
@@ -988,6 +1002,10 @@ public final class TabBarComponent: Component {
                 itemsLayout = tabBarItemsLayout(axis: component.axis, isCompact: component.isCompact, unboundItemWidths: titleWidths.map { $0 + 10.0 * 2.0 }, availableLength: availableLength)
             }
             let tabsSize = itemsLayout.size
+            // Minimized (not for a search): the circle stands at the trailing end of the width the bar is centred in,
+            // past a narrower bar's own end.
+            let isFoldedAtTrailingEnd = component.isMinimizedOnAxis && search?.isActive != true
+            let minimizedCircleX = tabBarMinimizedCircleOrigin(tabsLength: tabsSize.width, availableLength: containerWidth, circleLength: 48.0)
 
             var selectedItemFrame: CGRect?
             for index in 0 ..< component.items.count {
@@ -1076,6 +1094,12 @@ public final class TabBarComponent: Component {
                             itemTransition.setAlpha(view: selectedItemComponentView, alpha: 1.0)
                             itemAlphaTransition.setBlur(layer: selectedItemComponentView.layer, radius: 0.0)
                         } else {
+                            if isFoldedAtTrailingEnd {
+                                // The lens moves with the circle to the trailing end: the other tabs stay where they
+                                // were on the bar as they fade, and the capsule closes over them toward the circle.
+                                itemFrame.origin.x -= minimizedCircleX
+                                itemFrame.origin.y -= tabsSize.height - 48.0
+                            }
                             itemTransition.setAlpha(view: itemComponentView, alpha: 0.0)
                             itemAlphaTransition.setBlur(layer: itemComponentView.layer, radius: 10.0)
                             itemTransition.setAlpha(view: selectedItemComponentView, alpha: 0.0)
@@ -1119,9 +1143,10 @@ public final class TabBarComponent: Component {
                 tabsFrame.size = CGSize(width: 48.0, height: 48.0)
                 tabsFrame.origin.y = tabsSize.height - 48.0
                 tabsFrame.origin.x = -component.outerInsets.left - tabsFrame.width
-            } else if component.isMinimizedOnAxis {
+            } else if isFoldedAtTrailingEnd {
                 tabsFrame.size = CGSize(width: 48.0, height: 48.0)
                 tabsFrame.origin.y = tabsSize.height - 48.0
+                tabsFrame.origin.x = minimizedCircleX
             }
 
             transition.setFrame(view: self.contextGestureContainerView, frame: tabsFrame)
@@ -1196,8 +1221,13 @@ public final class TabBarComponent: Component {
                 }
             }
 
-            transition.setFrame(view: self.backgroundContainer, frame: CGRect(origin: CGPoint(), size: size))
-            self.backgroundContainer.update(size: size, isDark: component.theme.overallDarkAppearance, transition: transition)
+            // The glass reaches the minimized circle past a narrower bar's end; the bar's own size stays its items'.
+            var backgroundSize = size
+            if isFoldedAtTrailingEnd {
+                backgroundSize.width = max(backgroundSize.width, tabsFrame.maxX)
+            }
+            transition.setFrame(view: self.backgroundContainer, frame: CGRect(origin: CGPoint(), size: backgroundSize))
+            self.backgroundContainer.update(size: backgroundSize, isDark: component.theme.overallDarkAppearance, transition: transition)
 
             return size
         }

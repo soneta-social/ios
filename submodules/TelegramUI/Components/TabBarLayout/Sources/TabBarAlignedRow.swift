@@ -30,3 +30,11 @@ public func tabBarSearchButtonOrigin(tabsLength: CGFloat, availableLength: CGFlo
         return availableLength - buttonLength
     }
 }
+
+/// Where a minimized horizontal bar's circle starts, in the bar's coordinates: at the trailing end of
+/// `availableLength`, where the search button of a filling bar stands. The bar keeps its items' length `tabsLength`
+/// and stays centred in `availableLength`, so a bar narrower than that has the circle past its own trailing end; never
+/// short of it.
+public func tabBarMinimizedCircleOrigin(tabsLength: CGFloat, availableLength: CGFloat, circleLength: CGFloat) -> CGFloat {
+    return max(tabsLength, floor((availableLength + tabsLength) * 0.5)) - circleLength
+}
