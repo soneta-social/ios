@@ -86,12 +86,25 @@ final class ChatListV2PageInteractionHost {
         self.statePromise = ValuePromise(state, ignoreRepeated: true)
         self.interaction = self.makeInteraction()
         self.startInputActivities()
+        // The sponsor channel of a proxy Soneta's fallback picked is not shown, as in `ChatListNode`.
+        if case .chatList = location {
+            self.automaticProxyDisposable = (automaticProxyIsInUse(accountManager: context.sharedContext.accountManager)
+            |> deliverOnMainQueue).startStrict(next: { [weak self] inUse in
+                self?.updateState { state in
+                    var state = state
+                    state.hidesProxySponsor = inUse
+                    return state
+                }
+            })
+        }
     }
 
     private var activityStatusesDisposable: Disposable?
+    private var automaticProxyDisposable: Disposable?
 
     deinit {
         self.activityStatusesDisposable?.dispose()
+        self.automaticProxyDisposable?.dispose()
     }
 
     /// Typing, as `ChatListNode` subscribes to it (CLN:2966-3124): every peer's input activities but emoji interaction

@@ -682,6 +682,9 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
     }
     
     let filteredAdditionalItemEntries = view.additionalItems.filter { item -> Bool in
+        if state.hidesProxySponsor, case .proxy = item.promoInfo.content {
+            return false
+        }
         return item.item.renderedPeer.peerId != state.hiddenPsaPeerId
     }
     

@@ -10,8 +10,12 @@ import PresentationDataUtils
 import AccountContext
 import ShareController
 import UrlEscaping
+import TelegramUIPreferences
+import ProxyFallback
+import ProxyFallbackCore
 
 private final class ProxySettingsControllerArguments {
+    let toggleAutomatic: (Bool) -> Void
     let toggleEnabled: (Bool) -> Void
     let addNewServer: () -> Void
     let activateServer: (ProxyServerSettings) -> Void
@@ -21,7 +25,8 @@ private final class ProxySettingsControllerArguments {
     let toggleUseForCalls: (Bool) -> Void
     let shareProxyList: () -> Void
     
-    init(toggleEnabled: @escaping (Bool) -> Void, addNewServer: @escaping () -> Void, activateServer: @escaping (ProxyServerSettings) -> Void, editServer: @escaping (ProxyServerSettings) -> Void, removeServer: @escaping (ProxyServerSettings) -> Void, setServerWithRevealedOptions: @escaping (ProxyServerSettings?, ProxyServerSettings?) -> Void, toggleUseForCalls: @escaping (Bool) -> Void, shareProxyList: @escaping () -> Void) {
+    init(toggleAutomatic: @escaping (Bool) -> Void, toggleEnabled: @escaping (Bool) -> Void, addNewServer: @escaping () -> Void, activateServer: @escaping (ProxyServerSettings) -> Void, editServer: @escaping (ProxyServerSettings) -> Void, removeServer: @escaping (ProxyServerSettings) -> Void, setServerWithRevealedOptions: @escaping (ProxyServerSettings?, ProxyServerSettings?) -> Void, toggleUseForCalls: @escaping (Bool) -> Void, shareProxyList: @escaping () -> Void) {
+        self.toggleAutomatic = toggleAutomatic
         self.toggleEnabled = toggleEnabled
         self.addNewServer = addNewServer
         self.activateServer = activateServer
@@ -34,6 +39,7 @@ private final class ProxySettingsControllerArguments {
 }
 
 private enum ProxySettingsControllerSection: Int32 {
+    case automatic
     case enabled
     case servers
     case share
@@ -73,16 +79,21 @@ public enum ProxySettingsEntryTag: ItemListItemTag, Equatable {
 }
 
 private enum ProxySettingsControllerEntry: ItemListNodeEntry {
+    /// Soneta's "Connect automatically" (`ProxyFallbackController`) and what it does.
+    case automatic(PresentationTheme, String, Bool)
+    case automaticInfo(PresentationTheme, String)
     case enabled(PresentationTheme, String, Bool, Bool)
     case serversHeader(PresentationTheme, String)
     case addServer(PresentationTheme, String, Bool)
-    case server(Int, PresentationTheme, PresentationStrings, ProxyServerSettings, Bool, DisplayProxyServerStatus, ProxySettingsServerItemEditing, Bool)
+    case server(Int, PresentationTheme, PresentationStrings, ProxyServerSettings, Bool, DisplayProxyServerStatus, ProxySettingsServerItemEditing, Bool, String?)
     case shareProxyList(PresentationTheme, String)
     case useForCalls(PresentationTheme, String, Bool)
     case useForCallsInfo(PresentationTheme, String)
     
     var section: ItemListSectionId {
         switch self {
+            case .automatic, .automaticInfo:
+                return ProxySettingsControllerSection.automatic.rawValue
             case .enabled:
                 return ProxySettingsControllerSection.enabled.rawValue
             case .serversHeader, .addServer, .server:
@@ -102,7 +113,7 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
                 return .index(1)
             case .addServer:
                 return .index(2)
-            case let .server(_, _, _, settings, _, _, _, _):
+            case let .server(_, _, _, settings, _, _, _, _, _):
                 return .server(settings.host, settings.port, settings.connection)
             case .shareProxyList:
                 return .index(3)
@@ -110,11 +121,27 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
                 return .index(4)
             case .useForCallsInfo:
                 return .index(5)
+            case .automatic:
+                return .index(6)
+            case .automaticInfo:
+                return .index(7)
         }
     }
     
     static func ==(lhs: ProxySettingsControllerEntry, rhs: ProxySettingsControllerEntry) -> Bool {
         switch lhs {
+            case let .automatic(lhsTheme, lhsText, lhsValue):
+                if case let .automatic(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
+                    return true
+                } else {
+                    return false
+                }
+            case let .automaticInfo(lhsTheme, lhsText):
+                if case let .automaticInfo(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
+                    return true
+                } else {
+                    return false
+                }
             case let .enabled(lhsTheme, lhsText, lhsValue, lhsCreatesNew):
                 if case let .enabled(rhsTheme, rhsText, rhsValue, rhsCreatesNew) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue, lhsCreatesNew == rhsCreatesNew {
                     return true
@@ -133,8 +160,8 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
-            case let .server(lhsIndex, lhsTheme, lhsStrings, lhsSettings, lhsActive, lhsStatus, lhsEditing, lhsEnabled):
-                if case let .server(rhsIndex, rhsTheme, rhsStrings, rhsSettings, rhsActive, rhsStatus, rhsEditing, rhsEnabled) = rhs, lhsIndex == rhsIndex, lhsTheme === rhsTheme, lhsStrings === rhsStrings, lhsSettings == rhsSettings, lhsActive == rhsActive, lhsStatus == rhsStatus, lhsEditing == rhsEditing, lhsEnabled == rhsEnabled {
+            case let .server(lhsIndex, lhsTheme, lhsStrings, lhsSettings, lhsActive, lhsStatus, lhsEditing, lhsEnabled, lhsTitleSuffix):
+                if case let .server(rhsIndex, rhsTheme, rhsStrings, rhsSettings, rhsActive, rhsStatus, rhsEditing, rhsEnabled, rhsTitleSuffix) = rhs, lhsIndex == rhsIndex, lhsTheme === rhsTheme, lhsStrings === rhsStrings, lhsSettings == rhsSettings, lhsActive == rhsActive, lhsStatus == rhsStatus, lhsEditing == rhsEditing, lhsEnabled == rhsEnabled, lhsTitleSuffix == rhsTitleSuffix {
                     return true
                 } else {
                     return false
@@ -162,46 +189,60 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
     
     static func <(lhs: ProxySettingsControllerEntry, rhs: ProxySettingsControllerEntry) -> Bool {
         switch lhs {
+            case .automatic:
+                switch rhs {
+                    case .automatic:
+                        return false
+                    default:
+                        return true
+                }
+            case .automaticInfo:
+                switch rhs {
+                    case .automatic, .automaticInfo:
+                        return false
+                    default:
+                        return true
+                }
             case .enabled:
                 switch rhs {
-                    case .enabled:
+                    case .automatic, .automaticInfo, .enabled:
                         return false
                     default:
                         return true
                 }
             case .serversHeader:
                 switch rhs {
-                    case .enabled, .serversHeader:
+                    case .automatic, .automaticInfo, .enabled, .serversHeader:
                         return false
                     default:
                         return true
                 }
             case .addServer:
                 switch rhs {
-                    case .enabled, .serversHeader, .addServer:
+                    case .automatic, .automaticInfo, .enabled, .serversHeader, .addServer:
                         return false
                     default:
                         return true
                 }
-            case let .server(lhsIndex, _, _, _, _, _, _, _):
+            case let .server(lhsIndex, _, _, _, _, _, _, _, _):
                 switch rhs {
-                    case .enabled, .serversHeader, .addServer:
+                    case .automatic, .automaticInfo, .enabled, .serversHeader, .addServer:
                         return false
-                    case let .server(rhsIndex, _, _, _, _, _, _, _):
+                    case let .server(rhsIndex, _, _, _, _, _, _, _, _):
                         return lhsIndex < rhsIndex
                     default:
                         return true
                 }
             case .shareProxyList:
                 switch rhs {
-                    case .enabled, .serversHeader, .addServer, .server, .shareProxyList:
+                    case .automatic, .automaticInfo, .enabled, .serversHeader, .addServer, .server, .shareProxyList:
                         return false
                     default:
                         return true
             }
             case .useForCalls:
                 switch rhs {
-                    case .enabled, .serversHeader, .addServer, .server, .shareProxyList, .useForCalls:
+                    case .automatic, .automaticInfo, .enabled, .serversHeader, .addServer, .server, .shareProxyList, .useForCalls:
                         return false
                     default:
                         return true
@@ -214,6 +255,12 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! ProxySettingsControllerArguments
         switch self {
+            case let .automatic(_, text, value):
+                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: true, enabled: true, sectionId: self.section, style: .blocks, updated: { value in
+                    arguments.toggleAutomatic(value)
+                })
+            case let .automaticInfo(_, text):
+                return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
             case let .enabled(_, text, value, createsNew):
                 return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: !createsNew, enabled: true, sectionId: self.section, style: .blocks, updated: { value in
                     if createsNew {
@@ -228,8 +275,8 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
                 return ProxySettingsActionItem(presentationData: presentationData, systemStyle: .glass, title: text, icon: .add, sectionId: self.section, editing: false, action: {
                     arguments.addNewServer()
                 })
-            case let .server(_, theme, strings, settings, active, status, editing, enabled):
-                return ProxySettingsServerItem(theme: theme, strings: strings, systemStyle: .glass, server: settings, activity: status.activity, active: active, color: enabled ? .accent : .secondary, label: status.text, labelAccent: status.textActive, editing: editing, sectionId: self.section, action: {
+            case let .server(_, theme, strings, settings, active, status, editing, enabled, titleSuffix):
+                return ProxySettingsServerItem(theme: theme, strings: strings, systemStyle: .glass, server: settings, activity: status.activity, active: active, color: enabled ? .accent : .secondary, label: status.text, labelAccent: status.textActive, titleSuffix: titleSuffix, editing: editing, sectionId: self.section, action: {
                     arguments.activateServer(settings)
                 }, infoAction: {
                     arguments.editServer(settings)
@@ -252,9 +299,12 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
     }
 }
 
-private func proxySettingsControllerEntries(theme: PresentationTheme, strings: PresentationStrings, state: ProxySettingsControllerState, proxySettings: ProxySettings, statuses: [ProxyServerSettings: ProxyServerStatus], connectionStatus: ConnectionStatus) -> [ProxySettingsControllerEntry] {
+private func proxySettingsControllerEntries(theme: PresentationTheme, strings: PresentationStrings, state: ProxySettingsControllerState, proxySettings: ProxySettings, fallbackSettings: ProxyFallbackSettings, statuses: [ProxyServerSettings: ProxyServerStatus], connectionStatus: ConnectionStatus) -> [ProxySettingsControllerEntry] {
     var entries: [ProxySettingsControllerEntry] = []
 
+    let fallbackStrings = ProxyFallbackStrings(languageCode: strings.baseLanguageCode)
+    entries.append(.automatic(theme, fallbackStrings.connectAutomatically, fallbackSettings.enabled))
+    entries.append(.automaticInfo(theme, fallbackStrings.connectAutomaticallyInfo))
     entries.append(.enabled(theme, strings.ChatSettings_ConnectionType_UseProxy, proxySettings.enabled, proxySettings.servers.isEmpty))
     entries.append(.serversHeader(theme, strings.SocksProxySetup_SavedProxies))
     entries.append(.addServer(theme, strings.SocksProxySetup_AddProxy, state.editing))
@@ -310,7 +360,8 @@ private func proxySettingsControllerEntries(theme: PresentationTheme, strings: P
                     displayStatus = DisplayProxyServerStatus(activity: false, text: text, textActive: false)
             }
         }
-        entries.append(.server(index, theme, strings, server, server == proxySettings.activeServer, displayStatus, ProxySettingsServerItemEditing(editable: true, editing: state.editing, revealed: state.revealedServer == server), proxySettings.enabled))
+        let titleSuffix: String? = server == fallbackSettings.activeServer ? fallbackStrings.automaticLabel : nil
+        entries.append(.server(index, theme, strings, server, server == proxySettings.activeServer, displayStatus, ProxySettingsServerItemEditing(editable: true, editing: state.editing, revealed: state.revealedServer == server), proxySettings.enabled, titleSuffix))
         index += 1
     }
     if !existingServers.isEmpty {
@@ -369,7 +420,9 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
     
     var shareProxyListImpl: (() -> Void)?
     
-    let arguments = ProxySettingsControllerArguments(toggleEnabled: { value in
+    let arguments = ProxySettingsControllerArguments(toggleAutomatic: { value in
+        let _ = updateProxyFallbackEnabled(accountManager: accountManager, enabled: value).start()
+    }, toggleEnabled: { value in
         let _ = updateProxySettingsInteractively(accountManager: accountManager, { current in
             var current = current
             current.enabled = value
@@ -435,8 +488,14 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
         return proxySettings.servers
     })
     
-    let signal = combineLatest(updatedPresentationData, statePromise.get(), proxySettings.get(), statusesContext.statuses(), network.connectionStatus)
-    |> map { presentationData, state, proxySettings, statuses, connectionStatus -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let fallbackSettings = accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.proxyFallbackSettings])
+    |> map { sharedData -> ProxyFallbackSettings in
+        return sharedData.entries[ApplicationSpecificSharedDataKeys.proxyFallbackSettings]?.get(ProxyFallbackSettings.self) ?? .defaultSettings
+    }
+    |> distinctUntilChanged
+
+    let signal = combineLatest(updatedPresentationData, statePromise.get(), proxySettings.get(), fallbackSettings, statusesContext.statuses(), network.connectionStatus)
+    |> map { presentationData, state, proxySettings, fallbackSettings, statuses, connectionStatus -> (ItemListControllerState, (ItemListNodeState, Any)) in
         var presentationData = presentationData
         let updatedTheme = presentationData.theme.withModalBlocksBackground()
         presentationData = presentationData.withUpdated(theme: updatedTheme)
@@ -470,7 +529,7 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
         }
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.SocksProxySetup_Title), leftNavigationButton: leftNavigationButton, rightNavigationButton: rightNavigationButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: proxySettingsControllerEntries(theme: presentationData.theme, strings: presentationData.strings, state: state, proxySettings: proxySettings, statuses: statuses, connectionStatus: connectionStatus), style: .blocks, ensureVisibleItemTag: focusOnItemTag)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: proxySettingsControllerEntries(theme: presentationData.theme, strings: presentationData.strings, state: state, proxySettings: proxySettings, fallbackSettings: fallbackSettings, statuses: statuses, connectionStatus: connectionStatus), style: .blocks, ensureVisibleItemTag: focusOnItemTag)
         
         return (controllerState, (listState, arguments))
     }
@@ -485,7 +544,7 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
     }
     controller.setReorderEntry({ (fromIndex: Int, toIndex: Int, entries: [ProxySettingsControllerEntry]) -> Signal<Bool, NoError> in
         let fromEntry = entries[fromIndex]
-        guard case let .server(_, _, _, fromServer, _, _, _, _) = fromEntry else {
+        guard case let .server(_, _, _, fromServer, _, _, _, _, _) = fromEntry else {
             return .single(false)
         }
         var referenceServer: ProxyServerSettings?
@@ -493,7 +552,7 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
         var afterAll = false
         if toIndex < entries.count {
             switch entries[toIndex] {
-                case let .server(_, _, _, toServer, _, _, _, _):
+                case let .server(_, _, _, toServer, _, _, _, _, _):
                     referenceServer = toServer
                 default:
                     if entries[toIndex] < fromEntry {

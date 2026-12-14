@@ -5,6 +5,9 @@ import AsyncDisplayKit
 import TelegramCore
 import SwiftSignalKit
 import WebProxyTransport
+import ProxyFallback
+import ProxyFallbackCore
+import AppBundle
 import Display
 import ComponentFlow
 import TelegramPresentationData
@@ -374,6 +377,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     
     private let energyUsageAutomaticDisposable = MetaDisposable()
     private var webProxyCarrierHost: WebProxyCarrierWindowHost?
+    private var proxyFallbackController: ProxyFallbackController?
     
     init(mainWindow: Window1?, sharedContainerPath: String, basePath: String, encryptionParameters: EngineValueBoxEncryptionParameters, accountManager: AccountManager<TelegramAccountManagerTypes>, appLockContext: AppLockContext, notificationController: NotificationContainerController?, applicationBindings: TelegramApplicationBindings, initialPresentationDataAndSettings: InitialPresentationDataAndSettings, networkArguments: NetworkInitializationArguments, hasInAppPurchases: Bool, rootPath: String, legacyBasePath: String?, apsNotificationToken: Signal<Data?, NoError>, voipNotificationToken: Signal<Data?, NoError>, firebaseSecretStream: Signal<[String: String], NoError>, setNotificationCall: @escaping (PresentationCall?) -> Void, navigateToChat: @escaping (AccountRecordId, EnginePeer.Id, EngineMessage.Id?, Bool) -> Void, displayUpgradeProgress: @escaping (Float?) -> Void = { _ in }, appDelegate: AppDelegate?, testingEnvironment: Bool = false) {
         assert(Queue.mainQueue().isCurrent())
@@ -1006,6 +1010,22 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             let webProxyCarrierHost = WebProxyCarrierWindowHost(containerView: mainWindow.hostView.containerView)
             self.webProxyCarrierHost = webProxyCarrierHost
             WebProxyTransport.shared.setViewHost(webProxyCarrierHost)
+
+            // Connects through a public proxy when Telegram is unreachable (`ProxyFallbackController`), watching the
+            // network the app shows: the primary account's, or the login's.
+            self.proxyFallbackController = ProxyFallbackController(
+                accountManager: self.accountManager,
+                network: self.activeAccountContexts
+                |> map { primary, _, currentAuth -> Network? in
+                    return primary?.account.network ?? currentAuth?.network
+                },
+                inForeground: applicationBindings.applicationInForeground,
+                cachePath: self.basePath + "/proxy-fallback",
+                bundledListPath: getAppBundle().path(forResource: "soneta_proxies", ofType: "txt"),
+                announce: { [weak self] in
+                    self?.announceAutomaticProxy()
+                }
+            )
 
             let callManager = PresentationCallManagerImpl(accountManager: self.accountManager, getDeviceAccessData: { [self] in
                 return (self.currentPresentationData.with { $0 }, { [weak self] c, a in
@@ -2726,6 +2746,38 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     
     public func makeProxySettingsController(context: AccountContext) -> ViewController {
         return proxySettingsController(context: context)
+    }
+    
+    /// Tells the user that Soneta connected through a public proxy, with a way to the proxy settings, where it can be
+    /// turned off.
+    private func announceAutomaticProxy() {
+        let presentationData = self.currentPresentationData.with { $0 }
+        let strings = ProxyFallbackStrings(languageCode: presentationData.strings.baseLanguageCode)
+        let controller = UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.connected, timeout: 8.0, customUndoText: presentationData.strings.Settings_Title), elevatedLayout: false, action: { [weak self] action in
+            if case .undo = action {
+                self?.openProxySettingsFromAnnouncement()
+            }
+            return false
+        })
+        self.presentGlobalController(controller, nil)
+    }
+    
+    private func openProxySettingsFromAnnouncement() {
+        guard let navigationController = self.mainWindow?.viewController as? NavigationController else {
+            return
+        }
+        let _ = (self.activeAccountContexts
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self, weak navigationController] primary, _, currentAuth in
+            guard let self, let navigationController else {
+                return
+            }
+            if let primary {
+                navigationController.pushViewController(proxySettingsController(context: primary))
+            } else if let currentAuth {
+                navigationController.pushViewController(self.makeProxySettingsController(sharedContext: self, account: currentAuth))
+            }
+        })
     }
     
     public func makeLocalizationListController(context: AccountContext) -> ViewController {

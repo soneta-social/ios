@@ -86,7 +86,8 @@ their real models: the dictation's language choice, coordinator and replayed cli
 `//Tests/WatchAppModel:WatchAppModelTests` (the embedded watch app's message model, `Telegram/CLAUDE.md`),
 `//submodules/TelegramUI/Components/ChatList/ChatListV2Model:ChatListV2ModelTests` (chat list v2's rules),
 `//submodules/TelegramUI/Components/MediaEditor/StoryCaptionsModel:StoryCaptionsModelTests` (story captions' phrasing and wrapping),
-`//submodules/TelegramAudio:AudioSessionConcurrencyPolicyTests` (the concurrent audio session's policy).
+`//submodules/TelegramAudio:AudioSessionConcurrencyPolicyTests` (the concurrent audio session's policy),
+`//submodules/ProxyFallback:ProxyFallbackCoreTests` (the automatic proxy's list and pick).
 
 **App-side `ios_unit_test` targets**, each run via `--target` (what each one pins, and what app code can and cannot do
 in a test process: [`docs/app-unit-tests.md`](docs/app-unit-tests.md)): `//submodules/TextFormat:TextFormatTests`,
@@ -338,7 +339,8 @@ subsystem from elsewhere.
   read it before touching logout, permanent-key or authorization code in TelegramCore, MtProtoKit or the engine, and
   never loosen the gates it lists.
 - **Network telemetry**: `submodules/TelegramCore/Sources/Network/CLAUDE.md`. **WEB proxy carrier**:
-  `submodules/WebProxyTransport/CLAUDE.md`.
+  `submodules/WebProxyTransport/CLAUDE.md`. **Automatic proxy** (a public MTProto proxy when Telegram is unreachable,
+  its hourly list on the `proxy-list` branch): `submodules/ProxyFallback/CLAUDE.md`.
 - **Postbox** (`SqliteValueBox` self-heal, shared-media tombstones): `submodules/Postbox/CLAUDE.md`. Upgrading
   SQLCipher / FFmpeg: `submodules/sqlcipher/CLAUDE.md`, `submodules/ffmpeg/CLAUDE.md`.
 - **CI VMs, CI compiler-crash repro**: `build-system/Make/CLAUDE.md`; xctestrunner patch: `build-system/bazel-patches/`.
