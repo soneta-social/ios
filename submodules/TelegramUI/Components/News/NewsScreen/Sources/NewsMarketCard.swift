@@ -261,19 +261,30 @@ final class NewsMarketModel {
 
 /// The card on top of a cashtag's search results: the ticker, the price and its change over the period (or at the
 /// candle under the finger), the chart, the periods and the line / candles switch. No "Buy": Soneta sells nothing.
+/// On the chat's wallpaper (Bubbles) it is a bubble (`card`).
 final class NewsMarketCardComponent: Component {
+    /// The bubble the card stands on over the wallpaper, as a sponsored post's row in Bubbles (`drawsBubbleCard`): the
+    /// incoming bubble's fill and corner radius, `NewsBubblePostMetrics.bottomSpacing` in from the row's sides and above
+    /// the next row; no separator.
+    struct Card: Equatable {
+        let fill: UIColor
+        let cornerRadius: CGFloat
+    }
+
     let model: NewsMarketModel
     let version: Int
     let theme: PresentationTheme
+    let card: Card?
 
-    init(model: NewsMarketModel, theme: PresentationTheme) {
+    init(model: NewsMarketModel, theme: PresentationTheme, card: Card? = nil) {
         self.model = model
         self.version = model.version
         self.theme = theme
+        self.card = card
     }
 
     static func ==(lhs: NewsMarketCardComponent, rhs: NewsMarketCardComponent) -> Bool {
-        return lhs.model === rhs.model && lhs.version == rhs.version && lhs.theme === rhs.theme
+        return lhs.model === rhs.model && lhs.version == rhs.version && lhs.theme === rhs.theme && lhs.card == rhs.card
     }
 
     enum Layout {
@@ -293,6 +304,8 @@ final class NewsMarketCardComponent: Component {
     }
 
     final class View: UIView {
+        /// Everything the card shows: the row's whole width, or the bubble's (`card`), which it draws.
+        private let contentView = UIView()
         private let iconView = UIImageView()
         private let title = ComponentView<Empty>()
         private let subtitle = ComponentView<Empty>()
@@ -308,6 +321,7 @@ final class NewsMarketCardComponent: Component {
         private var component: NewsMarketCardComponent?
         private var appliedVersion: Int?
         private var appliedTheme: PresentationTheme?
+        private var appliedCard: Card?
         private var appliedLogo: UIImage?
         private var scrubIndex: Int?
 
@@ -315,10 +329,13 @@ final class NewsMarketCardComponent: Component {
             self.chartNode = PriceChartNode()
             super.init(frame: frame)
 
+            self.contentView.layer.cornerCurve = .continuous
+            self.addSubview(self.contentView)
+
             self.iconView.layer.cornerRadius = Layout.iconSize / 2.0
             self.iconView.clipsToBounds = true
             self.iconView.contentMode = .scaleAspectFill
-            self.addSubview(self.iconView)
+            self.contentView.addSubview(self.iconView)
 
             self.styleButton.layer.cornerRadius = Layout.controlsHeight / 2.0
             self.styleButton.addSubview(self.styleIconView)
@@ -331,8 +348,8 @@ final class NewsMarketCardComponent: Component {
                     self.styleButton.transform = highlighted ? CGAffineTransform(scaleX: 1.12, y: 1.12) : .identity
                 })
             }
-            self.addSubview(self.styleButton)
-            self.addSubview(self.separator)
+            self.contentView.addSubview(self.styleButton)
+            self.contentView.addSubview(self.separator)
 
             self.chartNode.formatPrice = { newsMarketPriceText($0) }
             self.chartNode.candlesTopInset = Layout.candleLineHeight + 2.0
@@ -344,7 +361,7 @@ final class NewsMarketCardComponent: Component {
                 self.scrubIndex = index
                 self.updateTexts(animated: index == nil)
             }
-            self.addSubview(self.chartNode.view)
+            self.contentView.addSubview(self.chartNode.view)
         }
 
         required init?(coder: NSCoder) {
@@ -361,19 +378,29 @@ final class NewsMarketCardComponent: Component {
             self.component = component
             let model = component.model
             let theme = component.theme
-            let width = availableSize.width
+            let card = component.card
+            let cardInset: CGFloat = card != nil ? NewsBubblePostMetrics.bottomSpacing : 0.0
+            let width = max(1.0, availableSize.width - cardInset * 2.0)
             let animated = !isNewModel && self.appliedVersion != nil
 
-            let themeChanged = self.appliedTheme !== theme
+            self.contentView.frame = CGRect(x: cardInset, y: 0.0, width: width, height: Layout.height)
+            self.contentView.backgroundColor = card?.fill
+            self.contentView.layer.cornerRadius = card?.cornerRadius ?? 0.0
+            // The chart's crosshair and its labels stay inside the bubble.
+            self.contentView.clipsToBounds = card != nil
+            self.separator.isHidden = card != nil
+
+            let themeChanged = self.appliedTheme !== theme || self.appliedCard != card
             if themeChanged {
                 self.appliedTheme = theme
+                self.appliedCard = card
                 self.chartNode.theme = PriceChartTheme(
                     up: UIColor(rgb: 0x34C759),
                     down: UIColor(rgb: 0xFF3B30),
                     baseline: theme.list.itemPlainSeparatorColor,
                     label: theme.list.itemSecondaryTextColor,
                     crosshair: theme.list.itemSecondaryTextColor.withMultipliedAlpha(0.5),
-                    background: theme.list.plainBackgroundColor
+                    background: card?.fill ?? theme.list.plainBackgroundColor
                 )
                 self.styleButton.backgroundColor = theme.rootController.navigationBar.segmentedBackgroundColor
                 self.separator.backgroundColor = theme.list.itemPlainSeparatorColor
@@ -420,13 +447,13 @@ final class NewsMarketCardComponent: Component {
             let textTop = self.iconView.frame.midY - floor((titleSize.height + subtitleSize.height) / 2.0)
             if let view = self.title.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: textLeft, y: textTop), size: titleSize)
             }
             if let view = self.subtitle.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: textLeft, y: textTop + titleSize.height), size: subtitleSize)
             }
@@ -457,7 +484,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.periods.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.controlsTop + floor((Layout.controlsHeight - periodsSize.height) / 2.0)), size: periodsSize)
             }
@@ -480,7 +507,7 @@ final class NewsMarketCardComponent: Component {
                 }
             }
             self.updateTexts(animated: animated, width: width)
-            return CGSize(width: width, height: Layout.height)
+            return CGSize(width: availableSize.width, height: Layout.height + cardInset)
         }
 
         /// The price and its change since the period opened: now, or at the scrubbed candle with its date.
@@ -488,7 +515,7 @@ final class NewsMarketCardComponent: Component {
             guard let component = self.component else {
                 return
             }
-            let width = width ?? self.bounds.width
+            let width = width ?? self.contentView.bounds.width
             let model = component.model
             let theme = component.theme
             let candles = model.currentCandles
@@ -511,7 +538,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.price.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.priceTop + floor((Layout.priceHeight - priceSize.height) / 2.0)), size: priceSize)
             }
@@ -531,7 +558,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.change.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.priceTop + Layout.priceHeight + 2.0), size: changeSize)
             }
@@ -550,7 +577,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.candleLine.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.chartTop), size: candleSize)
                 transition.setAlpha(view: view, alpha: model.style == .candles ? 1.0 : 0.0)

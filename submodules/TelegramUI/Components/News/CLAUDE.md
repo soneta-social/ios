@@ -310,6 +310,15 @@ header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
   its bubbles up from its bottom, so it is laid out as tall as its stack (`stackHeight`) and its top bubble starts at
   the rows' top; it rides the first row's offset as the rows' skeleton does, and goes with `fadeOut` (no history list
   to hand over to). Made again for a new theme, wallpaper or bubble corners.
+- **Search stands on the wallpaper too** (2026-12-14): in Bubbles the search draws no background
+  (`SearchDisplayController.showsScreenBackdrop`, added for this; it still takes the touches on its empty space) and the
+  feeds under it fade out as it opens and back as it closes (`NewsScreenNode.updateSearchBackdrop`, the search's own
+  0.3 s), so its results stand on the screen's wallpaper node, the one their buttons draw plates from, rather than a
+  second wallpaper. The first result stands `topSpacing` under the field, as in the feeds; a cashtag's market card is a
+  bubble (`NewsMarketCardComponent.Card`, as a sponsored post's card); the empty state ("No Results") stands on a
+  service panel in the service text colour, 240 pt of text at most, as an empty chat's. A mode applied with the search
+  open switches its background and results at once (`NewsSearchContentNode.displayModeChanged`). Compact's search is
+  unchanged.
 - **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay. On the wallpaper
   the row stands on a card (`drawsBubbleCard`, 2026-12-09): the incoming bubble's fill and `mainRadius`, 6 pt in from
   the row's sides and a bubble's spacing above the next row, in `contentView` (it lifts and swipes with the row); the

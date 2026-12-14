@@ -77,6 +77,7 @@ public final class SearchDisplayController {
         }
         self.backgroundNode = BackgroundNode()
         self.backgroundNode.allowsGroupOpacity = true
+        self.backgroundColor = presentationData.theme.chatList.backgroundColor
         
         self.mode = mode
         self.contentNode = contentNode
@@ -127,11 +128,30 @@ public final class SearchDisplayController {
             self?.searchBar?.activity = value
         })
         
+        self.updateBackground()
+    }
+
+    /// The search's background colour: the chat list's, or none for a content node with a dim, or one that shows the
+    /// screen under it (`showsScreenBackdrop`).
+    private var backgroundColor: UIColor
+
+    /// The screen's own backdrop shows through the results, the search drawing no background of its own (News in
+    /// Bubbles: the chat's wallpaper, which the screen keeps under its feeds). The screen hides what the background
+    /// would have covered. Unlike a content node's dim, the search still takes the touches on its empty space.
+    public var showsScreenBackdrop: Bool = false {
+        didSet {
+            if self.showsScreenBackdrop != oldValue {
+                self.updateBackground()
+            }
+        }
+    }
+
+    private func updateBackground() {
         if self.contentNode.hasDim {
             self.backgroundNode.backgroundColor = .clear
             self.backgroundNode.isTransparent = true
         } else {
-            self.backgroundNode.backgroundColor = presentationData.theme.chatList.backgroundColor
+            self.backgroundNode.backgroundColor = self.showsScreenBackdrop ? .clear : self.backgroundColor
             self.backgroundNode.isTransparent = false
         }
     }
@@ -163,13 +183,8 @@ public final class SearchDisplayController {
         }
         self.contentNode.updatePresentationData(presentationData)
         
-        if self.contentNode.hasDim {
-            self.backgroundNode.backgroundColor = .clear
-            self.backgroundNode.isTransparent = true
-        } else {
-            self.backgroundNode.backgroundColor = presentationData.theme.chatList.backgroundColor
-            self.backgroundNode.isTransparent = false
-        }
+        self.backgroundColor = presentationData.theme.chatList.backgroundColor
+        self.updateBackground()
     }
     
     private func updateSearchBarLayout(_ searchBar: SearchBarNode, size: CGSize, layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
