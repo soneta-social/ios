@@ -2,6 +2,7 @@ import Foundation
 
 // A cashtag's market card in News search (after FeedPrototype's `$GRAM` card): the pure parts. The candles come from
 // Bybit's public spot API (no key), Binance's public market data if Bybit fails; Telegram's API has no market data.
+// The coin's logo comes from Binance's static CDN, CoinGecko's public search if Binance has none.
 
 /// The ticker a search query names when it is a cashtag: "$TON" or "$ton" → "TON". A cashtag is "$" and 2 to 10
 /// letters or digits, starting with a letter (Telegram's cashtags are up to 8; the exchanges' symbols up to 10).
@@ -158,6 +159,46 @@ public func newsParseBinanceCandles(_ data: Data) -> [NewsMarketCandle]? {
         return NewsMarketCandle(time: time / 1000.0, open: open, high: high, low: low, close: close)
     }
     return candles.isEmpty ? nil : candles
+}
+
+/// The coin's logo on Binance's static CDN, by ticker (a round PNG, 96 or 192 px): "BTC" → `…/logos/BTC.png`. A
+/// ticker it has no logo for answers 403.
+public func newsBinanceLogoUrl(ticker: String) -> String {
+    return "https://bin.bnbstatic.com/static/assets/logos/\(ticker).png"
+}
+
+/// CoinGecko's public search (no key; a few requests a minute per address), where the logo is looked up when Binance
+/// has none.
+public func newsCoinGeckoSearchUrl(ticker: String) -> String {
+    return "https://api.coingecko.com/api/v3/search?query=\(ticker)"
+}
+
+/// A coin ranked below this that shares a ticker the exchanges trade is more likely another coin than the traded one.
+public let newsCoinGeckoLogoMaxRank = 2000
+
+/// The ticker's logo in CoinGecko's `/search` answer (`coins`: `symbol`, `market_cap_rank`, `large`, `thumb`): of the
+/// coins whose symbol is the ticker, the best ranked, within `newsCoinGeckoLogoMaxRank`; unranked coins are not taken.
+/// Its `large` image, else its `thumb`.
+public func newsParseCoinGeckoLogoUrl(_ data: Data, ticker: String) -> String? {
+    guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let coins = object["coins"] as? [[String: Any]] else {
+        return nil
+    }
+    var best: (rank: Int, url: String)?
+    for coin in coins {
+        guard let symbol = coin["symbol"] as? String, symbol.uppercased() == ticker.uppercased() else {
+            continue
+        }
+        guard let rank = (coin["market_cap_rank"] as? NSNumber)?.intValue, rank > 0, rank <= newsCoinGeckoLogoMaxRank else {
+            continue
+        }
+        guard let url = ((coin["large"] as? String) ?? (coin["thumb"] as? String)), url.hasPrefix("https://") else {
+            continue
+        }
+        if best.map({ rank < $0.rank }) ?? true {
+            best = (rank, url)
+        }
+    }
+    return best?.url
 }
 
 private func newsMarketNumber(_ value: Any) -> Double? {

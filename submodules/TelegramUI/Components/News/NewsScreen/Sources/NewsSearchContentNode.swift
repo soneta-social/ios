@@ -43,6 +43,8 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
     private let emptyResultsAnimation = ComponentView<Empty>()
     private let emptyResultsTitle = ComponentView<Empty>()
     private let emptyResultsText = ComponentView<Empty>()
+    /// In Bubbles the empty state stands on the wallpaper as an empty chat's does (`ChatEmptyNode`): on a service panel.
+    private var emptyResultsPanel: NavigationBackgroundNode?
     /// A drag of the results began.
     var willBeginDragging: (() -> Void)?
 
@@ -201,22 +203,39 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         self.updateResults(scrollToTop: false, transition: transition)
     }
 
+    /// The feed's mode changed with the search open (a stored choice read meanwhile): the results take it.
+    func displayModeChanged() {
+        self.updateResults(scrollToTop: false)
+    }
+
     private func updateResults(scrollToTop: Bool, transition: CoreListTransition = .immediate) {
         guard let (layout, navigationBarHeight) = self.validLayout else {
             return
         }
-        let insets = UIEdgeInsets(top: navigationBarHeight, left: layout.safeInsets.left, bottom: layout.insets(options: [.input]).bottom, right: layout.safeInsets.right)
+        let environment = self.itemEnvironment(self.listView)
+        // In Bubbles the results stand on the feeds' wallpaper (`NewsScreenNode.updateSearchBackdrop`), the first one
+        // as far under the search as the feeds' first post (`NewsBubblePostMetrics.topSpacing`).
+        let onWallpaper = environment?.displayMode == .bubbles
+        let insets = UIEdgeInsets(top: navigationBarHeight + (onWallpaper ? NewsBubblePostMetrics.topSpacing : 0.0), left: layout.safeInsets.left, bottom: layout.insets(options: [.input]).bottom, right: layout.safeInsets.right)
         let theme = self.presentationData.theme
         let strings = self.presentationData.strings
 
         var items: [CoreListComponentItem] = []
         if let market = self.market, market.status == .loaded {
-            items.append(CoreListComponentItem(identity: AnyHashable("market"), component: AnyComponent(NewsMarketCardComponent(model: market, theme: theme))))
+            // On the wallpaper the card is a bubble, as a sponsored post's row (`drawsBubbleCard`).
+            let card = environment.flatMap { environment -> NewsMarketCardComponent.Card? in
+                guard onWallpaper else {
+                    return nil
+                }
+                let bubble = environment.presentationData.theme.chat.message.incoming.bubble.withWallpaper
+                return NewsMarketCardComponent.Card(fill: bubble.fill.first ?? theme.list.plainBackgroundColor, cornerRadius: environment.presentationData.chatBubbleCorners.mainRadius)
+            }
+            items.append(CoreListComponentItem(identity: AnyHashable("market"), component: AnyComponent(NewsMarketCardComponent(model: market, theme: theme, card: card))))
         }
         if !self.query.isEmpty, let (resultsQuery, results) = self.results {
             switch results {
             case let .posts(entries, messages):
-                if let environment = self.itemEnvironment(self.listView) {
+                if let environment {
                     // CoreList rejects a repeated identity with a precondition failure; never hand it one.
                     var usedIdentities = Set<AnyHashable>()
                     for entry in newsResolvedEntries(entries, availableMessageIds: Set(messages.keys)) {
@@ -240,15 +259,16 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         if !self.query.isEmpty, let (query, results) = self.results, case .posts = results, items.isEmpty, self.market?.status != .loading {
             emptyQuery = query
         }
-        self.updateEmptyResults(query: emptyQuery, size: layout.size, insets: insets)
+        self.updateEmptyResults(query: emptyQuery, wallpaper: onWallpaper ? environment?.presentationData.chatWallpaper : nil, size: layout.size, insets: insets)
     }
 
     /// The chat list search's empty state for `query`, or none (`nil`): its sizes and spacing, the sticker played once as
-    /// it appears and again on a tap, everything fading in and out.
-    private func updateEmptyResults(query: String?, size: CGSize, insets: UIEdgeInsets) {
+    /// it appears and again on a tap, everything fading in and out. On the chat's `wallpaper` (Bubbles) it stands on a
+    /// service panel in the service text colour, as an empty chat's does, narrower.
+    private func updateEmptyResults(query: String?, wallpaper: TelegramWallpaper?, size: CGSize, insets: UIEdgeInsets) {
         let fadeTransition = ComponentTransition(animation: .curve(duration: 0.2, curve: .easeInOut))
         guard let query else {
-            for view in [self.emptyResultsAnimation.view, self.emptyResultsTitle.view, self.emptyResultsText.view] {
+            for view in [self.emptyResultsAnimation.view, self.emptyResultsTitle.view, self.emptyResultsText.view, self.emptyResultsPanel?.view] {
                 if let view, view.superview != nil {
                     fadeTransition.setAlpha(view: view, alpha: 0.0, completion: { [weak view] completed in
                         if completed {
@@ -262,7 +282,12 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         let theme = self.presentationData.theme
         let strings = self.presentationData.strings
         let padding: CGFloat = 16.0
-        let textWidth = size.width - insets.left - insets.right - padding * 2.0
+        let panelPadding: CGFloat = 16.0
+        let textColor = wallpaper.map { serviceMessageColorComponents(theme: theme, wallpaper: $0).primaryText } ?? theme.list.freeTextColor
+        var textWidth = size.width - insets.left - insets.right - padding * 2.0
+        if wallpaper != nil {
+            textWidth = min(textWidth - panelPadding * 2.0, 240.0)
+        }
         let animationSize = CGSize(width: 148.0, height: 148.0)
         let animationSpacing: CGFloat = 8.0
         let textSpacing: CGFloat = 8.0
@@ -270,7 +295,7 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         let titleSize = self.emptyResultsTitle.update(
             transition: .immediate,
             component: AnyComponent(MultilineTextComponent(
-                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResults, font: Font.semibold(17.0), textColor: theme.list.freeTextColor)),
+                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResults, font: Font.semibold(17.0), textColor: textColor)),
                 horizontalAlignment: .center,
                 maximumNumberOfLines: 0
             )),
@@ -280,7 +305,7 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         let textSize = self.emptyResultsText.update(
             transition: .immediate,
             component: AnyComponent(MultilineTextComponent(
-                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResultsQueryDescription(query).string, font: Font.regular(15.0), textColor: theme.list.freeTextColor)),
+                text: .plain(NSAttributedString(string: strings.ChatList_Search_NoResultsQueryDescription(query).string, font: Font.regular(15.0), textColor: textColor)),
                 horizontalAlignment: .center,
                 maximumNumberOfLines: 0,
                 lineSpacing: 0.2
@@ -302,6 +327,31 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         let animationFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - animationSize.width) / 2.0), y: animationY), size: animationSize)
         let titleFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - titleSize.width) / 2.0), y: animationFrame.maxY + animationSpacing), size: titleSize)
         let textFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: titleFrame.maxY + textSpacing), size: textSize)
+
+        if let wallpaper {
+            let panel: NavigationBackgroundNode
+            if let current = self.emptyResultsPanel {
+                panel = current
+            } else {
+                panel = NavigationBackgroundNode(color: .clear)
+                panel.isUserInteractionEnabled = false
+                self.emptyResultsPanel = panel
+            }
+            panel.updateColor(color: selectDateFillStaticColor(theme: theme, wallpaper: wallpaper), enableBlur: self.context.sharedContext.energyUsageSettings.fullTranslucency && dateFillNeedsBlur(theme: theme, wallpaper: wallpaper), transition: .immediate)
+            let panelFrame = animationFrame.union(titleFrame).union(textFrame).insetBy(dx: -panelPadding, dy: -panelPadding)
+            panel.frame = panelFrame
+            panel.update(size: panelFrame.size, cornerRadius: 20.0, transition: .immediate)
+            if panel.view.superview == nil {
+                panel.view.alpha = 0.0
+                self.view.insertSubview(panel.view, aboveSubview: self.listView)
+            }
+            if panel.view.alpha < 1.0 {
+                fadeTransition.setAlpha(view: panel.view, alpha: 1.0)
+            }
+        } else if let panel = self.emptyResultsPanel {
+            self.emptyResultsPanel = nil
+            panel.view.removeFromSuperview()
+        }
 
         for (componentView, frame) in [(self.emptyResultsAnimation, animationFrame), (self.emptyResultsTitle, titleFrame), (self.emptyResultsText, textFrame)] {
             guard let view = componentView.view else {

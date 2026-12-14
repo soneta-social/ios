@@ -11,9 +11,9 @@ import NewsFeedSupport
 import NewsPriceChart
 
 /// A cashtag's market (FeedPrototype's `$GRAM` card): the candles of each period the card has shown, loaded from
-/// Bybit's public spot API, Binance's public market data if Bybit fails (`NewsMarket.swift`). Telegram's API has no
-/// market data. Owned by the search for the cashtag it shows; the card only reads it and reports the user's choices,
-/// so its state survives CoreList recycling the card's view.
+/// Bybit's public spot API, Binance's public market data if Bybit fails (`NewsMarket.swift`), and the coin's logo.
+/// Telegram's API has no market data. Owned by the search for the cashtag it shows; the card only reads it and reports
+/// the user's choices, so its state survives CoreList recycling the card's view.
 final class NewsMarketModel {
     enum Status {
         /// The first period's candles are on their way: no card yet.
@@ -31,6 +31,9 @@ final class NewsMarketModel {
     private(set) var candles: [NewsMarketPeriod: [NewsMarketCandle]] = [:]
     /// The exchange the shown candles came from.
     private(set) var exchange: String?
+    /// The coin's logo: Binance's, else CoinGecko's best ranked coin of the ticker (`newsParseCoinGeckoLogoUrl`). Nil
+    /// while it loads and for a coin neither has, when the card shows the ticker's letters.
+    private(set) var logo: UIImage?
     /// Bumped on every change, so a card component built from the model compares unequal.
     private(set) var version = 0
     /// The card has drawn its chart up from the axis once; it does not again when the list makes its view anew.
@@ -40,6 +43,21 @@ final class NewsMarketModel {
     private var tasks: [URLSessionDataTask] = []
     private var refreshTimer: Foundation.Timer?
     private var loading = Set<NewsMarketPeriod>()
+
+    private enum LogoLoad {
+        case none
+        case binance
+        /// Binance has no logo: CoinGecko is asked once the candles have come.
+        case waitingForMarket
+        case coinGecko
+        case done
+    }
+    private var logoLoad: LogoLoad = .none
+
+    /// Logos by ticker for the session, and the tickers found to have none: the search makes a model per query, and
+    /// CoinGecko answers only a few requests a minute.
+    private static let logos = NSCache<NSString, UIImage>()
+    private static var tickersWithoutLogo = Set<String>()
 
     /// The fallback is short: a blocked network holds a request until it times out.
     private static let session: URLSession = {
@@ -55,6 +73,7 @@ final class NewsMarketModel {
         }
         self.ticker = ticker
         self.symbol = symbol
+        self.logo = NewsMarketModel.logos.object(forKey: ticker as NSString)
     }
 
     deinit {
@@ -64,6 +83,7 @@ final class NewsMarketModel {
     /// Loads the shown period, and again every minute while the card exists, so the last candle follows the price.
     func start() {
         self.load(self.period)
+        self.loadLogo()
         self.refreshTimer?.invalidate()
         self.refreshTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true, block: { [weak self] _ in
             guard let self, self.status == .loaded else {
@@ -81,6 +101,9 @@ final class NewsMarketModel {
         }
         self.tasks.removeAll()
         self.loading.removeAll()
+        if self.logoLoad != .done {
+            self.logoLoad = .none
+        }
     }
 
     func select(period: NewsMarketPeriod) {
@@ -142,17 +165,92 @@ final class NewsMarketModel {
         self.exchange = exchange
         self.status = .loaded
         self.changed()
+        self.loadLogoFallback()
     }
 
-    private func fetch(url: String, parse: @escaping (Data) -> [NewsMarketCandle]?, completion: @escaping ([NewsMarketCandle]?) -> Void) {
+    /// Binance's logo by the ticker, from the start: most cashtags are Binance's coins, whose logo is then in the card's
+    /// first frame. Without one, CoinGecko's search names it (`loadLogoFallback`), once the candles show the ticker
+    /// trades: a query typed letter by letter is not looked up there at every letter.
+    private func loadLogo() {
+        let ticker = self.ticker
+        guard self.logo == nil, self.logoLoad == .none, !NewsMarketModel.tickersWithoutLogo.contains(ticker) else {
+            return
+        }
+        self.logoLoad = .binance
+        self.fetch(url: newsBinanceLogoUrl(ticker: ticker), parse: newsMarketDecodeLogo, completion: { [weak self] image in
+            // `stop()` cancels the requests, which then answer nil: each step goes on only while its load is current.
+            guard let self, self.logoLoad == .binance else {
+                return
+            }
+            if let image {
+                self.received(logo: image)
+            } else {
+                self.logoLoad = .waitingForMarket
+                if self.status == .loaded {
+                    self.loadLogoFallback()
+                }
+            }
+        })
+    }
+
+    private func loadLogoFallback() {
+        let ticker = self.ticker
+        guard self.logoLoad == .waitingForMarket else {
+            return
+        }
+        self.logoLoad = .coinGecko
+        // An answer that is no search result (a rate limit's page) is nil; one without the coin is `.some(nil)`.
+        self.fetch(url: newsCoinGeckoSearchUrl(ticker: ticker), parse: { data -> String?? in
+            guard (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+                return nil
+            }
+            return .some(newsParseCoinGeckoLogoUrl(data, ticker: ticker))
+        }, completion: { [weak self] answer in
+            guard let self, self.logoLoad == .coinGecko else {
+                return
+            }
+            guard let answer else {
+                self.logoLoad = .done
+                return
+            }
+            guard let url = answer else {
+                self.logoLoad = .done
+                NewsMarketModel.tickersWithoutLogo.insert(ticker)
+                return
+            }
+            self.fetch(url: url, parse: newsMarketDecodeLogo, completion: { [weak self] image in
+                guard let self, self.logoLoad == .coinGecko else {
+                    return
+                }
+                if let image {
+                    self.received(logo: image)
+                } else {
+                    self.logoLoad = .done
+                }
+            })
+        })
+    }
+
+    private func received(logo: UIImage) {
+        self.logoLoad = .done
+        NewsMarketModel.logos.setObject(logo, forKey: self.ticker as NSString)
+        self.logo = logo
+        self.changed()
+    }
+
+    /// `parse` runs on the session's queue, given the body of a 2xx answer only.
+    private func fetch<T>(url: String, parse: @escaping (Data) -> T?, completion: @escaping (T?) -> Void) {
         guard let url = URL(string: url) else {
             completion(nil)
             return
         }
-        let task = NewsMarketModel.session.dataTask(with: url, completionHandler: { data, _, _ in
-            let candles = data.flatMap(parse)
+        let task = NewsMarketModel.session.dataTask(with: url, completionHandler: { data, response, _ in
+            var result: T?
+            if let data, let response = response as? HTTPURLResponse, (200 ..< 300).contains(response.statusCode) {
+                result = parse(data)
+            }
             DispatchQueue.main.async {
-                completion(candles)
+                completion(result)
             }
         })
         self.tasks.removeAll(where: { $0.state == .completed })
@@ -163,19 +261,30 @@ final class NewsMarketModel {
 
 /// The card on top of a cashtag's search results: the ticker, the price and its change over the period (or at the
 /// candle under the finger), the chart, the periods and the line / candles switch. No "Buy": Soneta sells nothing.
+/// On the chat's wallpaper (Bubbles) it is a bubble (`card`).
 final class NewsMarketCardComponent: Component {
+    /// The bubble the card stands on over the wallpaper, as a sponsored post's row in Bubbles (`drawsBubbleCard`): the
+    /// incoming bubble's fill and corner radius, `NewsBubblePostMetrics.bottomSpacing` in from the row's sides and above
+    /// the next row; no separator.
+    struct Card: Equatable {
+        let fill: UIColor
+        let cornerRadius: CGFloat
+    }
+
     let model: NewsMarketModel
     let version: Int
     let theme: PresentationTheme
+    let card: Card?
 
-    init(model: NewsMarketModel, theme: PresentationTheme) {
+    init(model: NewsMarketModel, theme: PresentationTheme, card: Card? = nil) {
         self.model = model
         self.version = model.version
         self.theme = theme
+        self.card = card
     }
 
     static func ==(lhs: NewsMarketCardComponent, rhs: NewsMarketCardComponent) -> Bool {
-        return lhs.model === rhs.model && lhs.version == rhs.version && lhs.theme === rhs.theme
+        return lhs.model === rhs.model && lhs.version == rhs.version && lhs.theme === rhs.theme && lhs.card == rhs.card
     }
 
     enum Layout {
@@ -195,6 +304,8 @@ final class NewsMarketCardComponent: Component {
     }
 
     final class View: UIView {
+        /// Everything the card shows: the row's whole width, or the bubble's (`card`), which it draws.
+        private let contentView = UIView()
         private let iconView = UIImageView()
         private let title = ComponentView<Empty>()
         private let subtitle = ComponentView<Empty>()
@@ -210,15 +321,21 @@ final class NewsMarketCardComponent: Component {
         private var component: NewsMarketCardComponent?
         private var appliedVersion: Int?
         private var appliedTheme: PresentationTheme?
+        private var appliedCard: Card?
+        private var appliedLogo: UIImage?
         private var scrubIndex: Int?
 
         override init(frame: CGRect) {
             self.chartNode = PriceChartNode()
             super.init(frame: frame)
 
+            self.contentView.layer.cornerCurve = .continuous
+            self.addSubview(self.contentView)
+
             self.iconView.layer.cornerRadius = Layout.iconSize / 2.0
             self.iconView.clipsToBounds = true
-            self.addSubview(self.iconView)
+            self.iconView.contentMode = .scaleAspectFill
+            self.contentView.addSubview(self.iconView)
 
             self.styleButton.layer.cornerRadius = Layout.controlsHeight / 2.0
             self.styleButton.addSubview(self.styleIconView)
@@ -231,8 +348,8 @@ final class NewsMarketCardComponent: Component {
                     self.styleButton.transform = highlighted ? CGAffineTransform(scaleX: 1.12, y: 1.12) : .identity
                 })
             }
-            self.addSubview(self.styleButton)
-            self.addSubview(self.separator)
+            self.contentView.addSubview(self.styleButton)
+            self.contentView.addSubview(self.separator)
 
             self.chartNode.formatPrice = { newsMarketPriceText($0) }
             self.chartNode.candlesTopInset = Layout.candleLineHeight + 2.0
@@ -244,7 +361,7 @@ final class NewsMarketCardComponent: Component {
                 self.scrubIndex = index
                 self.updateTexts(animated: index == nil)
             }
-            self.addSubview(self.chartNode.view)
+            self.contentView.addSubview(self.chartNode.view)
         }
 
         required init?(coder: NSCoder) {
@@ -261,24 +378,48 @@ final class NewsMarketCardComponent: Component {
             self.component = component
             let model = component.model
             let theme = component.theme
-            let width = availableSize.width
+            let card = component.card
+            let cardInset: CGFloat = card != nil ? NewsBubblePostMetrics.bottomSpacing : 0.0
+            let width = max(1.0, availableSize.width - cardInset * 2.0)
             let animated = !isNewModel && self.appliedVersion != nil
 
-            let themeChanged = self.appliedTheme !== theme
+            self.contentView.frame = CGRect(x: cardInset, y: 0.0, width: width, height: Layout.height)
+            self.contentView.backgroundColor = card?.fill
+            self.contentView.layer.cornerRadius = card?.cornerRadius ?? 0.0
+            // The chart's crosshair and its labels stay inside the bubble.
+            self.contentView.clipsToBounds = card != nil
+            self.separator.isHidden = card != nil
+
+            let themeChanged = self.appliedTheme !== theme || self.appliedCard != card
             if themeChanged {
                 self.appliedTheme = theme
+                self.appliedCard = card
                 self.chartNode.theme = PriceChartTheme(
                     up: UIColor(rgb: 0x34C759),
                     down: UIColor(rgb: 0xFF3B30),
                     baseline: theme.list.itemPlainSeparatorColor,
                     label: theme.list.itemSecondaryTextColor,
                     crosshair: theme.list.itemSecondaryTextColor.withMultipliedAlpha(0.5),
-                    background: theme.list.plainBackgroundColor
+                    background: card?.fill ?? theme.list.plainBackgroundColor
                 )
                 self.styleButton.backgroundColor = theme.rootController.navigationBar.segmentedBackgroundColor
                 self.separator.backgroundColor = theme.list.itemPlainSeparatorColor
             }
-            if isNewModel || themeChanged {
+            if let logo = model.logo {
+                if isNewModel || self.appliedLogo !== logo {
+                    let hadLogo = self.appliedLogo != nil
+                    self.appliedLogo = logo
+                    if animated && !hadLogo {
+                        // In over the letters.
+                        UIView.transition(with: self.iconView, duration: 0.25, options: [.transitionCrossDissolve], animations: {
+                            self.iconView.image = logo
+                        })
+                    } else {
+                        self.iconView.image = logo
+                    }
+                }
+            } else if isNewModel || themeChanged || self.appliedLogo != nil {
+                self.appliedLogo = nil
                 self.iconView.image = newsMarketIcon(ticker: model.ticker, color: theme.list.itemAccentColor)
             }
             self.styleIconView.image = (model.style == .line ? newsMarketCandlesIcon : newsMarketLineIcon)?.withRenderingMode(.alwaysTemplate)
@@ -306,13 +447,13 @@ final class NewsMarketCardComponent: Component {
             let textTop = self.iconView.frame.midY - floor((titleSize.height + subtitleSize.height) / 2.0)
             if let view = self.title.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: textLeft, y: textTop), size: titleSize)
             }
             if let view = self.subtitle.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: textLeft, y: textTop + titleSize.height), size: subtitleSize)
             }
@@ -343,7 +484,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.periods.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.controlsTop + floor((Layout.controlsHeight - periodsSize.height) / 2.0)), size: periodsSize)
             }
@@ -366,7 +507,7 @@ final class NewsMarketCardComponent: Component {
                 }
             }
             self.updateTexts(animated: animated, width: width)
-            return CGSize(width: width, height: Layout.height)
+            return CGSize(width: availableSize.width, height: Layout.height + cardInset)
         }
 
         /// The price and its change since the period opened: now, or at the scrubbed candle with its date.
@@ -374,7 +515,7 @@ final class NewsMarketCardComponent: Component {
             guard let component = self.component else {
                 return
             }
-            let width = width ?? self.bounds.width
+            let width = width ?? self.contentView.bounds.width
             let model = component.model
             let theme = component.theme
             let candles = model.currentCandles
@@ -397,7 +538,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.price.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.priceTop + floor((Layout.priceHeight - priceSize.height) / 2.0)), size: priceSize)
             }
@@ -417,7 +558,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.change.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.priceTop + Layout.priceHeight + 2.0), size: changeSize)
             }
@@ -436,7 +577,7 @@ final class NewsMarketCardComponent: Component {
             )
             if let view = self.candleLine.view {
                 if view.superview == nil {
-                    self.addSubview(view)
+                    self.contentView.addSubview(view)
                 }
                 view.frame = CGRect(origin: CGPoint(x: Layout.padding, y: Layout.chartTop), size: candleSize)
                 transition.setAlpha(view: view, alpha: model.style == .candles ? 1.0 : 0.0)
@@ -489,7 +630,16 @@ private func newsMarketDateText(_ time: Double, period: NewsMarketPeriod) -> Str
     }
 }
 
-/// The ticker's first letters on a disc of the accent colour: the exchanges' logos are theirs to show, not ours.
+/// A logo's image, decoded for display (off the main thread), or nil for a body that is no image.
+private func newsMarketDecodeLogo(_ data: Data) -> UIImage? {
+    guard let image = UIImage(data: data) else {
+        return nil
+    }
+    return image.preparingForDisplay() ?? image
+}
+
+/// The ticker's first letters on a disc of the accent colour: the card's icon while the coin's logo loads, and for a
+/// coin without one.
 private func newsMarketIcon(ticker: String, color: UIColor) -> UIImage? {
     let size = CGSize(width: 40.0, height: 40.0)
     return generateImage(size, rotatedContext: { size, context in

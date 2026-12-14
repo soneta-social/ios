@@ -510,6 +510,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         self.displayMode = displayMode
         self.updateWallpaper(animated: animated)
+        // A mode applied with the search open (a stored choice read meanwhile; the tab bar, and so its menu, hides with
+        // the search): its background and results follow at once. The wallpaper fades on its own, so Compact's white
+        // gives way to it, and covers the feeds back at once.
+        self.updateSearchBackdrop(transition: .immediate)
+        self.searchContentNode?.displayModeChanged()
         // The switch's arrows follow every change; only a change made now plays their animation, and not under Reduce
         // Motion, the app's or the system's.
         self.headerView.setDisplayMode(displayMode, animated: newsDisplayModeArrowsAnimate(isAnimated: animated, appReducesMotion: self.presentationData.reduceMotion, systemReducesMotion: UIAccessibility.isReduceMotionEnabled))
@@ -575,6 +580,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         let transition: ContainedViewLayoutTransition = animated ? .animated(duration: NewsScreenNode.displayModeTransition.duration, curve: .easeInOut) : .immediate
         transition.updateAlpha(node: wallpaperNode, alpha: isShown ? 1.0 : 0.0)
+    }
+
+    /// In Bubbles the search's results stand on the feeds' wallpaper, as the feeds' posts do (and the bubbles' buttons
+    /// draw their plates from it): the search draws no background (`SearchDisplayController.showsScreenBackdrop`) and
+    /// the feeds, which its background covered, leave. In Compact its background covers them.
+    private func updateSearchBackdrop(transition: ContainedViewLayoutTransition) {
+        let showsWallpaper = self.isSearchActive && self.displayMode == .bubbles
+        self.searchDisplayController?.showsScreenBackdrop = showsWallpaper
+        self.listsContainerNode.isUserInteractionEnabled = !showsWallpaper
+        transition.updateAlpha(node: self.listsContainerNode, alpha: showsWallpaper ? 0.0 : 1.0)
     }
 
     /// A tap on a Bubbles row's reaction: chosen, it goes; otherwise it replaces the user's reaction, as a tap in a
@@ -1015,23 +1030,30 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// The panel's checkmark sends a shockwave over the screen (Telegram's `SpaceWarpNodeImpl`, as when stars land on a
     /// post): the reloaded feed ripples under the panel.
     private func playTuningRipple(from sourceView: UIView) {
-        guard !self.presentationData.reduceMotion, !UIAccessibility.isReduceMotionEnabled, let window = self.view.window else {
+        guard !self.presentationData.reduceMotion, !UIAccessibility.isReduceMotionEnabled, let controller = self.controller else {
             return
         }
-        let origin = sourceView.convert(CGPoint(x: sourceView.bounds.midX, y: sourceView.bounds.midY), to: window)
+        // Under the menu: over the tab bar controller's view (the tabs and their bar), which the navigation controller
+        // keeps below the global overlay the menu is presented in. Over the window, the still picture covered the live
+        // panel, its checkmark caught half drawn until the wave had faded.
+        let host: UIView = (controller.parent as? TabBarController)?.view ?? controller.view
+        guard host.window != nil else {
+            return
+        }
+        let origin = sourceView.convert(CGPoint(x: sourceView.bounds.midX, y: sourceView.bounds.midY), to: host)
         let cornerRadius = self.validLayout?.layout.deviceMetrics.screenCornerRadius ?? 0.0
-        // The warp bends a still picture of the window (the node bends its content node and is black where that is
-        // empty), which fades as the wave ends.
-        guard let snapshot = window.snapshotView(afterScreenUpdates: false) else {
+        // The warp bends a still picture of the screen under the menu (the node bends its content node and is black
+        // where that is empty), which fades as the wave ends.
+        guard let snapshot = host.snapshotView(afterScreenUpdates: false) else {
             return
         }
         let warp = SpaceWarpNodeImpl()
         warp.isUserInteractionEnabled = false
-        warp.frame = window.bounds
-        snapshot.frame = window.bounds
+        warp.frame = host.bounds
+        snapshot.frame = host.bounds
         warp.contentNode.view.addSubview(snapshot)
-        window.addSubview(warp.view)
-        warp.update(size: window.bounds.size, cornerRadius: cornerRadius, transition: .immediate)
+        host.addSubview(warp.view)
+        warp.update(size: host.bounds.size, cornerRadius: cornerRadius, transition: .immediate)
         warp.triggerRipple(at: origin)
         Queue.mainQueue().after(1.1, { [weak warp] in
             guard let warp else {
@@ -2771,6 +2793,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.searchDisplayController = SearchDisplayController(presentationData: self.presentationData, mode: .navigation, contentNode: contentNode, cancel: { [weak self] in
             self?.requestDeactivateSearch?()
         }, fieldStyle: placeholderNode?.fieldStyle ?? .modern)
+        // The feeds fade out as the results fade in (the search's own 0.3 s), over the wallpaper in Bubbles.
+        self.updateSearchBackdrop(transition: .animated(duration: 0.3, curve: .easeInOut))
         self.searchDisplayController?.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: .immediate)
         self.searchDisplayController?.activate(insertSubnode: { [weak self] subnode, isSearchBar in
             guard let self else {
@@ -2798,6 +2822,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self.searchDisplayController = nil
         }
         self.searchContentNode = nil
+        // The feeds come back as the search fades out (its 0.3 s); the closing search keeps showing the wallpaper.
+        self.updateSearchBackdrop(transition: animated ? .animated(duration: 0.3, curve: .easeInOut) : .immediate)
         self.updatePill(transition: .immediate)
         self.updateForYouPill(transition: .immediate)
         self.updateReadMetricsState()

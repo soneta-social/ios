@@ -4,6 +4,19 @@ import Display
 import TabBarLayout
 
 final class TabBarAlignedRowTests: XCTestCase {
+    // iPhone 18 Pro: 402pt, 21pt side insets, so 360pt available; three tabs take 268pt, centred 46pt in.
+    func test_minimizedCircle_atTheTrailingEndOfTheAvailableLength() {
+        let origin = tabBarMinimizedCircleOrigin(tabsLength: 268.0, availableLength: 360.0, circleLength: 48.0)
+        XCTAssertEqual(origin, 266.0)
+        // On screen: the bar starts 21 + 46 = 67pt in, the circle ends 21pt short of the right edge.
+        XCTAssertEqual(67.0 + origin + 48.0, 402.0 - 21.0)
+    }
+
+    func test_minimizedCircle_aFillingBarEndsWithIt() {
+        XCTAssertEqual(tabBarMinimizedCircleOrigin(tabsLength: 360.0, availableLength: 360.0, circleLength: 48.0), 312.0)
+        XCTAssertEqual(tabBarMinimizedCircleOrigin(tabsLength: 380.0, availableLength: 360.0, circleLength: 48.0), 332.0)
+    }
+
     func test_compactBarThickness() {
         XCTAssertEqual(tabBarCompactBarThickness, 48.0)
     }
