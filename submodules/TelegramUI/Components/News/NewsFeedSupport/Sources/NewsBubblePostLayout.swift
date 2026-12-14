@@ -11,9 +11,8 @@ public enum NewsBubblePostMetrics {
     /// Between a post's bubble (with what it draws under it: an inline keyboard) and the next post's. The row ends this
     /// far under the bubble, and the run's avatar stands on the bubble's bottom.
     public static let bottomSpacing: CGFloat = 6.0
-    /// Above the first post, under the header: a feed starts as far from the header as the chat's first message from
-    /// its top.
-    public static let topSpacing: CGFloat = 4.0
+    /// Above the first post, under the search (the feeds' top inset in Bubbles, `NewsScreenNode.feedListInsets`).
+    public static let topSpacing: CGFloat = 12.0
 }
 
 /// A sponsored post's card in Bubbles (`NewsFeedPostComponent.drawsBubbleCard`): its Expanded row grows this much at

@@ -29,6 +29,9 @@ final class NewsForYouFeedBinding {
     private let interestsRefreshDisposable = MetaDisposable()
     private let saveDisposable = MetaDisposable()
     private var reload = NewsReloadTracker()
+    /// Called once the running reload ends (its posts are in, or its timeout gave the rows back): the tuning panel's
+    /// checkmark waits for it.
+    private var reloadCompletions: [() -> Void] = []
     /// A pull to refresh in flight: the posts the feed held when it began, and whether its refresh was seen running.
     private var pullRefresh: (knownKeys: Set<AnyHashable>, sawRefreshing: Bool)?
     /// The refresh opening the feed started (`refreshOnOpen`), in flight: as `pullRefresh`.
@@ -82,7 +85,7 @@ final class NewsForYouFeedBinding {
             guard newsForYouIsResolved(items: state.items, loadedIds: loaded.ids) else {
                 return
             }
-            let _ = self.reload.observe(isLoading: state.isRefreshing)
+            let reloadEnded = self.reload.observe(isLoading: state.isRefreshing)
             self.state = state
             self.messages = loaded.messages
             if var pull = self.pullRefresh {
@@ -113,6 +116,10 @@ final class NewsForYouFeedBinding {
                 self.scheduleOpenRefresh()
             }
             self.updated?(insertsAbove)
+            if reloadEnded {
+                // After the pass: the reloaded posts are in the list.
+                self.finishReload()
+            }
         })
         // An ad arriving in a slot on screen goes in without moving what is above it (the pass that keeps what is on
         // screen, as an open's refresh's).
@@ -149,6 +156,30 @@ final class NewsForYouFeedBinding {
             self.ads.releaseRequests()
             self.interestsRefreshDisposable.set(self.context.engine.feed.refreshInterestCategories().start())
         }
+    }
+
+    /// The server's interest categories, for the tuning panel's rows (nil without the server's feed or before they load).
+    var interestCategories: EngineInterestCategories? {
+        return self.interests
+    }
+
+    /// The tuning panel's topics: saved at once, then the feed is reloaded to show them.
+    /// `completion`: the feed has reloaded with them (or the save or the reload gave up).
+    func applyInterests(_ ids: [Int32], completion: (() -> Void)? = nil) {
+        self.saveTimer?.invalidate()
+        self.saveTimer = nil
+        self.pendingSelection = ids
+        self.updated?(false)
+        self.saveDisposable.set((self.context.engine.feed.setInterestCategories(ids: ids)
+        |> deliverOnMainQueue).start(completed: { [weak self] in
+            guard let self else {
+                return
+            }
+            if self.pendingSelection == ids {
+                self.pendingSelection = nil
+            }
+            self.reloadFeed(completion: completion)
+        }))
     }
 
     private var selectedInterestIds: Set<Int32> {
@@ -206,9 +237,14 @@ final class NewsForYouFeedBinding {
 
     /// Reload Feed: the list gives way to the skeleton until a new batch lands (or the request fails). The server never
     /// returns a batch twice, so the list is kept and the batch prepended, as a pull does.
-    func reloadFeed() {
+    /// `completion`: the reload has ended (at once when there is nothing to reload yet).
+    func reloadFeed(completion: (() -> Void)? = nil) {
         guard let state = self.state, state.didLoadSnapshot else {
+            completion?()
             return
+        }
+        if let completion {
+            self.reloadCompletions.append(completion)
         }
         // The reload shows the feed from its top: an open's refresh in flight becomes the reload's (the feed runs one at
         // a time), and nothing is above the screen for the pill.
@@ -227,8 +263,17 @@ final class NewsForYouFeedBinding {
             guard let self, self.reload.expire(token: token) else {
                 return
             }
+            self.finishReload()
             self.updated?(false)
         })
+    }
+
+    private func finishReload() {
+        let completions = self.reloadCompletions
+        self.reloadCompletions.removeAll()
+        for completion in completions {
+            completion()
+        }
     }
 
     /// The recommendation a post's message came with.

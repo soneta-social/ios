@@ -2928,7 +2928,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             },
             openWallpaper: { _ in  },
             openTheme: { _ in  },
-            openHashtag: { _, _ in },
+            openHashtag: { _, hashtag in
+                feedActions?.openHashtag?(hashtag)
+            },
             updateInputState: { _ in },
             updateInputMode: { f in
                 if case .text = f(.none) {

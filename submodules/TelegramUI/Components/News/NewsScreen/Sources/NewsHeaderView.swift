@@ -117,6 +117,8 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
     var activateSearch: (() -> Void)?
     /// The switch was tapped: the screen switches the feed to the other mode.
     var toggleDisplayMode: (() -> Void)?
+    /// The sparkles button: the feed's tuning panel, out of the button's view.
+    var openTuning: ((UIView) -> Void)?
     /// The tab bar item's menu (Reload Feed, Mark All as Read), which VoiceOver cannot long-press: the switch offers
     /// both as VoiceOver actions.
     var reloadFeed: (() -> Void)?
@@ -348,7 +350,14 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
                     title: "",
                     titleComponent: nil,
                     chatListTitle: nil,
-                    leftButton: nil,
+                    leftButton: NavigationBarComponent.Button(
+                        id: "tune",
+                        content: .custom(AnyComponent(NewsTuneButtonComponent())),
+                        action: { [weak self] view in
+                            self?.openTuning?(view)
+                        },
+                        accessibilityLabel: "Tune Your Feed"
+                    ),
                     rightButtons: [
                         NavigationBarComponent.Button(
                             id: "displayMode",

@@ -42,6 +42,14 @@ private let deviceFeedPreferencesLimit = 200
 struct DeviceFeedPreferences: Codable, Equatable {
     var likedChannelIds: [Int64]
     var hiddenChannelIds: [Int64]
+    /// The tuning panel's mix (`EngineFeedMix`); nil until the user applies one. Missing in entries stored before it.
+    var mix: EngineFeedMix?
+
+    init(likedChannelIds: [Int64], hiddenChannelIds: [Int64], mix: EngineFeedMix? = nil) {
+        self.likedChannelIds = likedChannelIds
+        self.hiddenChannelIds = hiddenChannelIds
+        self.mix = mix
+    }
 
     static let empty = DeviceFeedPreferences(likedChannelIds: [], hiddenChannelIds: [])
 
@@ -55,7 +63,35 @@ struct DeviceFeedPreferences: Codable, Equatable {
         } else {
             hidden.append(id)
         }
-        return DeviceFeedPreferences(likedChannelIds: Array(liked.suffix(deviceFeedPreferencesLimit)), hiddenChannelIds: Array(hidden.suffix(deviceFeedPreferencesLimit)))
+        return DeviceFeedPreferences(likedChannelIds: Array(liked.suffix(deviceFeedPreferencesLimit)), hiddenChannelIds: Array(hidden.suffix(deviceFeedPreferencesLimit)), mix: self.mix)
+    }
+}
+
+/// What the tuning panel's mix (`EngineFeedMix`: fresh, popular, new channels, a third each by default) changes in
+/// the device-built For you. At the default mix every value is the one the feed had before the panel.
+struct DeviceForYouRanking: Equatable {
+    /// The age at which a post's score halves: 2 days at the default, shorter as Fresh grows (8 h at 100 %), longer as
+    /// it shrinks (13 days at 5 % and below).
+    var halfLife: Double
+    /// Engagement over the channel's median is raised to this: 1 at the default, 0 (age alone) without Popular, 3 at
+    /// 100 %.
+    var popularityExponent: Double
+    /// The weight of the general recommendations list against the seeds' lists (similar to the user's channels): 1
+    /// and 1 at the default; New channels at 100 % keeps only the general list, at 0 only the seeds'.
+    var generalListWeight: Double
+    var seedListWeight: Double
+
+    static let `default` = DeviceForYouRanking(mix: nil)
+
+    init(mix: EngineFeedMix?) {
+        let third = 1.0 / 3.0
+        let fresh = mix?.share(EngineFeedMix.fresh) ?? third
+        let popular = mix?.share(EngineFeedMix.popular) ?? third
+        let discovery = mix?.share(EngineFeedMix.newChannels) ?? third
+        self.halfLife = deviceForYouHalfLife * third / max(fresh, 0.05)
+        self.popularityExponent = 3.0 * popular
+        self.generalListWeight = 3.0 * discovery
+        self.seedListWeight = 1.5 * (1.0 - discovery)
     }
 }
 
@@ -109,7 +145,7 @@ func deviceForYouEngagement(views: Int?, reactions: Int, forwards: Int?) -> Doub
 /// message. A post older than `deviceForYouMaxPostAge` is never picked. The score is the post's engagement over the
 /// median of the channel's posts given (so a small channel's hit competes with a large one's), halved every
 /// `deviceForYouHalfLife` of age.
-func deviceForYouChannelPicks(_ posts: [DeviceForYouPost], now: Int32, shown: Set<MessageId>, limit: Int) -> [DeviceForYouPick] {
+func deviceForYouChannelPicks(_ posts: [DeviceForYouPost], now: Int32, shown: Set<MessageId>, limit: Int, ranking: DeviceForYouRanking = .default) -> [DeviceForYouPick] {
     var groups: [[DeviceForYouPost]] = []
     var albumIndex: [Int64: Int] = [:]
     for post in posts {
@@ -139,9 +175,9 @@ func deviceForYouChannelPicks(_ posts: [DeviceForYouPost], now: Int32, shown: Se
         if age > deviceForYouMaxPostAge {
             continue
         }
-        let decay = pow(0.5, Double(age) / deviceForYouHalfLife)
+        let decay = pow(0.5, Double(age) / ranking.halfLife)
         let messages = group.map(\.message).sorted(by: { $0.id < $1.id })
-        picks.append((DeviceForYouPick(messages: messages, score: engagements[index] / median * decay), index))
+        picks.append((DeviceForYouPick(messages: messages, score: pow(engagements[index] / median, ranking.popularityExponent) * decay), index))
     }
     picks.sort(by: { lhs, rhs in
         if lhs.pick.score != rhs.pick.score {
@@ -171,8 +207,8 @@ func deviceForYouInterleave(_ picks: [DeviceForYouPick]) -> [DeviceForYouPick] {
 
 /// Recommended channels best first: by the summed weight of the lists that name them, ties in the order first seen
 /// (the server's lists are ordered); never an excluded channel.
-func deviceForYouRankCandidates(lists: [(weight: Int, channelIds: [PeerId])], excluded: Set<PeerId>) -> [PeerId] {
-    var scores: [PeerId: Int] = [:]
+func deviceForYouRankCandidates(lists: [(weight: Double, channelIds: [PeerId])], excluded: Set<PeerId>) -> [PeerId] {
+    var scores: [PeerId: Double] = [:]
     var order: [PeerId] = []
     for list in lists {
         var seenInList = Set<PeerId>()
@@ -346,6 +382,30 @@ private func deviceFeedPreferences(postbox: Postbox) -> Signal<DeviceFeedPrefere
     }
 }
 
+/// The tuning panel's mix, kept with the device feed's votes (the server's feed takes only its topics on or off).
+func _internal_feedMix(account: Account) -> Signal<EngineFeedMix?, NoError> {
+    return deviceFeedPreferences(postbox: account.postbox)
+    |> map { $0.mix }
+}
+
+/// Stores the mix. The device-built For you's channel list is built again at its next batch: New channels changes it.
+func _internal_setFeedMix(account: Account, mix: EngineFeedMix) -> Signal<Never, NoError> {
+    return account.postbox.transaction { transaction -> Void in
+        var current = transaction.retrieveItemCacheEntry(id: deviceFeedPreferencesEntryId())?.get(DeviceFeedPreferences.self) ?? .empty
+        current.mix = mix
+        if let entry = CodableEntry(current) {
+            transaction.putItemCacheEntry(id: deviceFeedPreferencesEntryId(), entry: entry)
+        }
+        if var cached = transaction.retrieveItemCacheEntry(id: deviceForYouFeedCacheEntryId())?.get(CachedDeviceForYouFeed.self) {
+            cached.plan.candidatesTimestamp = 0
+            if let entry = CodableEntry(cached) {
+                transaction.putItemCacheEntry(id: deviceForYouFeedCacheEntryId(), entry: entry)
+            }
+        }
+    }
+    |> ignoreValues
+}
+
 /// A vote on a device-built For you post, kept on the device (`DeviceFeedPreferences`).
 func _internal_recordDeviceFeedVote(account: Account, id: MessageId, like: Bool) -> Signal<Never, NoError> {
     return account.postbox.transaction { transaction -> Void in
@@ -388,21 +448,23 @@ private func buildDeviceForYouPlan(account: Account) -> Signal<DeviceForYouPlan?
     |> mapToSignal { subscribed, preferences -> Signal<DeviceForYouPlan?, NoError> in
         let liked = preferences.likedChannelIds.reversed().map(PeerId.init)
         let hidden = Set(preferences.hiddenChannelIds.map(PeerId.init))
-        var seeds: [(PeerId, Int)] = []
+        let ranking = DeviceForYouRanking(mix: preferences.mix)
+        var seeds: [(PeerId, Double)] = []
         for id in liked where seeds.count < deviceForYouSeedLimit && !hidden.contains(id) {
-            seeds.append((id, 2))
+            seeds.append((id, 2.0 * ranking.seedListWeight))
         }
         for id in subscribed where seeds.count < deviceForYouSeedLimit && !hidden.contains(id) && !seeds.contains(where: { $0.0 == id }) {
-            seeds.append((id, 1))
+            seeds.append((id, ranking.seedListWeight))
         }
-        let requests: [Signal<(Int, [PeerId]?), NoError>] = [requestDeviceFeedRecommendations(account: account, seed: nil) |> map { (1, $0) }] + seeds.map { seed -> Signal<(Int, [PeerId]?), NoError> in
+        let generalWeight = ranking.generalListWeight
+        let requests: [Signal<(Double, [PeerId]?), NoError>] = [requestDeviceFeedRecommendations(account: account, seed: nil) |> map { (generalWeight, $0) }] + seeds.map { seed -> Signal<(Double, [PeerId]?), NoError> in
             let weight = seed.1
             return requestDeviceFeedRecommendations(account: account, seed: seed.0) |> map { (weight, $0) }
         }
         return combineLatest(requests)
         |> take(1)
         |> map { results -> DeviceForYouPlan? in
-            let lists = results.compactMap { result -> (weight: Int, channelIds: [PeerId])? in
+            let lists = results.compactMap { result -> (weight: Double, channelIds: [PeerId])? in
                 return result.1.map { (result.0, $0) }
             }
             if lists.isEmpty {
@@ -429,7 +491,7 @@ private func extendDeviceForYouPlan(account: Account, plan: DeviceForYouPlan, ex
         var plan = plan
         plan.expandedIds.append(contentsOf: seeds.map { $0.toInt64() })
         let known = Set(plan.candidateIds.map(PeerId.init)).union(excluded)
-        let added = deviceForYouRankCandidates(lists: results.compactMap { ids -> (weight: Int, channelIds: [PeerId])? in ids.map { (1, $0) } }, excluded: known)
+        let added = deviceForYouRankCandidates(lists: results.compactMap { ids -> (weight: Double, channelIds: [PeerId])? in ids.map { (1.0, $0) } }, excluded: known)
         plan.candidateIds.append(contentsOf: added.map { $0.toInt64() })
         Logger.shared.log("DeviceForYouFeed", "extended by \(added.count) channels from \(seeds.count) seeds")
         return plan
@@ -437,7 +499,7 @@ private func extendDeviceForYouPlan(account: Account, plan: DeviceForYouPlan, ex
 }
 
 /// Reads channels from the plan's cursor until the batch has enough picks, extending the list once at its end.
-private func collectDeviceForYouPicks(account: Account, plan: DeviceForYouPlan, excluded: Set<PeerId>, shown: Set<MessageId>, picks: [DeviceForYouPick], channelsRead: Int, didExtend: Bool) -> Signal<(DeviceForYouPlan, [DeviceForYouPick]), NoError> {
+private func collectDeviceForYouPicks(account: Account, plan: DeviceForYouPlan, excluded: Set<PeerId>, shown: Set<MessageId>, ranking: DeviceForYouRanking, picks: [DeviceForYouPick], channelsRead: Int, didExtend: Bool) -> Signal<(DeviceForYouPlan, [DeviceForYouPick]), NoError> {
     if picks.count >= deviceForYouMinimumBatchPicks || channelsRead >= deviceForYouMaxChannelsPerBatch {
         return .single((plan, picks))
     }
@@ -447,7 +509,7 @@ private func collectDeviceForYouPicks(account: Account, plan: DeviceForYouPlan, 
         }
         return extendDeviceForYouPlan(account: account, plan: plan, excluded: excluded)
         |> mapToSignal { extended -> Signal<(DeviceForYouPlan, [DeviceForYouPick]), NoError> in
-            return collectDeviceForYouPicks(account: account, plan: extended, excluded: excluded, shown: shown, picks: picks, channelsRead: channelsRead, didExtend: true)
+            return collectDeviceForYouPicks(account: account, plan: extended, excluded: excluded, shown: shown, ranking: ranking, picks: picks, channelsRead: channelsRead, didExtend: true)
         }
     }
     let start = Int(plan.cursor)
@@ -456,7 +518,7 @@ private func collectDeviceForYouPicks(account: Account, plan: DeviceForYouPlan, 
     next.cursor = Int32(end)
     let channels = plan.candidateIds[start ..< end].map(PeerId.init).filter { !excluded.contains($0) }
     if channels.isEmpty {
-        return collectDeviceForYouPicks(account: account, plan: next, excluded: excluded, shown: shown, picks: picks, channelsRead: channelsRead, didExtend: didExtend)
+        return collectDeviceForYouPicks(account: account, plan: next, excluded: excluded, shown: shown, ranking: ranking, picks: picks, channelsRead: channelsRead, didExtend: didExtend)
     }
     return combineLatest(channels.map { fetchDeviceFeedChannelPosts(account: account, peerId: $0) })
     |> take(1)
@@ -464,9 +526,9 @@ private func collectDeviceForYouPicks(account: Account, plan: DeviceForYouPlan, 
         let now = deviceFeedNow()
         var picks = picks
         for posts in lists {
-            picks.append(contentsOf: deviceForYouChannelPicks(posts, now: now, shown: shown, limit: deviceForYouPicksPerChannel))
+            picks.append(contentsOf: deviceForYouChannelPicks(posts, now: now, shown: shown, limit: deviceForYouPicksPerChannel, ranking: ranking))
         }
-        return collectDeviceForYouPicks(account: account, plan: next, excluded: excluded, shown: shown, picks: picks, channelsRead: channelsRead + channels.count, didExtend: didExtend)
+        return collectDeviceForYouPicks(account: account, plan: next, excluded: excluded, shown: shown, ranking: ranking, picks: picks, channelsRead: channelsRead + channels.count, didExtend: didExtend)
     }
 }
 
@@ -490,7 +552,8 @@ private func fetchDeviceForYouBatch(account: Account, plan: DeviceForYouPlan, re
             return .single(nil)
         }
         let excluded = Set(subscribed).union(preferences.hiddenChannelIds.map(PeerId.init))
-        return collectDeviceForYouPicks(account: account, plan: plan, excluded: excluded, shown: shown, picks: [], channelsRead: 0, didExtend: false)
+        let ranking = DeviceForYouRanking(mix: preferences.mix)
+        return collectDeviceForYouPicks(account: account, plan: plan, excluded: excluded, shown: shown, ranking: ranking, picks: [], channelsRead: 0, didExtend: false)
         |> map { plan, picks -> (DeviceForYouPlan, [DeviceForYouPick])? in
             Logger.shared.log("DeviceForYouFeed", "batch: \(picks.count) posts, at \(plan.cursor) of \(plan.candidateIds.count) channels")
             return (plan, deviceForYouInterleave(picks))
@@ -587,6 +650,10 @@ final class DeviceForYouFeedContextImpl: ForYouFeedContextSource {
             self.pushState()
             self.persist()
         }))
+    }
+
+    func mixChanged() {
+        self.plan.candidatesTimestamp = 0
     }
 
     func refresh() {

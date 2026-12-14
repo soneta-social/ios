@@ -42,8 +42,10 @@ public final class NewsFeedPostExpandedContent {
     public let openComments: ((EngineMessage.Id) -> Void)?
     /// A long press on a bubble's stars reaction (`ChatMessageFeedItemActions.openStarsReaction`).
     public let openStarsReaction: ((EngineMessage) -> Void)?
+    /// A tap on a hashtag or cashtag in the bubble's text (`#news`, `$TON`).
+    public let openHashtag: ((String) -> Void)?
 
-    public init(presentationData: PresentationData, accountPeer: EnginePeer?, isTextExpanded: Bool, toggleTextExpanded: @escaping () -> Void, openUrl: @escaping (String) -> Void, openMedia: @escaping (EngineMessage, EngineMedia?, NewsGalleryTransition?) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, openMessage: @escaping (EngineMessage.Id) -> Void, textSelection: ChatMessageFeedTextSelection? = nil, availableReactions: AvailableReactions? = nil, wallpaperNode: ASDisplayNode? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil, openStarsReaction: ((EngineMessage) -> Void)? = nil) {
+    public init(presentationData: PresentationData, accountPeer: EnginePeer?, isTextExpanded: Bool, toggleTextExpanded: @escaping () -> Void, openUrl: @escaping (String) -> Void, openMedia: @escaping (EngineMessage, EngineMedia?, NewsGalleryTransition?) -> Bool, openPeer: @escaping (EnginePeer) -> Void, openInstantPage: @escaping (EngineMessage) -> Void, openMessage: @escaping (EngineMessage.Id) -> Void, textSelection: ChatMessageFeedTextSelection? = nil, availableReactions: AvailableReactions? = nil, wallpaperNode: ASDisplayNode? = nil, toggleReaction: ((EngineMessage, MessageReaction.Reaction?) -> Void)? = nil, openComments: ((EngineMessage.Id) -> Void)? = nil, openStarsReaction: ((EngineMessage) -> Void)? = nil, openHashtag: ((String) -> Void)? = nil) {
         self.presentationData = presentationData
         self.accountPeer = accountPeer
         self.isTextExpanded = isTextExpanded
@@ -59,6 +61,7 @@ public final class NewsFeedPostExpandedContent {
         self.toggleReaction = toggleReaction
         self.openComments = openComments
         self.openStarsReaction = openStarsReaction
+        self.openHashtag = openHashtag
     }
 
     static func isEqual(_ lhs: NewsFeedPostExpandedContent?, _ rhs: NewsFeedPostExpandedContent?) -> Bool {
@@ -956,7 +959,7 @@ final class NewsExpandedPostContentView: UIView {
             content.openMessage(id)
         }, requestUpdate: { [weak self] in
             self?.scheduleBubbleRelayout()
-        }, textSelection: content.textSelection, searchTextHighlight: component.searchQuery)
+        }, textSelection: content.textSelection, searchTextHighlight: component.searchQuery, openHashtag: content.openHashtag)
         let bubbleWidth = contentWidth + metrics.bubbleWidthOverhead
         // Show more toggled: the rows and the gallery below ride the pass's spring, and the rest of the text is
         // revealed. The cut is drawn as the start of the whole text, so the text stays put while a clip around it grows

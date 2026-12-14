@@ -4,10 +4,22 @@ import UIKit.UIGestureRecognizerSubclass
 import Display
 import TelegramPresentationData
 import TelegramUIPreferences
+import TelegramCore
+import AccountContext
+import WallpaperBackgroundNode
+import ChatLoadingNode
 import CoreList
 import CoreListComponentHost
 import NewsFeedSupport
 import NewsFeedComponents
+
+/// What a list in Bubbles needs for its skeleton: a channel's loading bubbles (`ChatLoadingPlaceholderNode`) on the
+/// screen's wallpaper, where the rows' skeleton would cover the wallpaper with the list's plain background.
+struct NewsBubbleSkeletonParameters {
+    let context: AccountContext
+    let presentationData: PresentationData
+    let wallpaperNode: WallpaperBackgroundNode
+}
 
 /// One feed list: a `CoreVirtualListView` of component rows, plus the offset reporting, edge loading and
 /// pull-to-refresh the screen needs.
@@ -41,6 +53,9 @@ final class NewsFeedListView: UIView {
     private let skeletonView = NewsFeedSkeletonView()
     private var showsSkeleton = false
     private var skeletonParameters: (theme: PresentationTheme, rowLayout: NewsSkeletonModelRow)?
+    /// The skeleton in Bubbles, in place of `skeletonView`; made again for a new theme, wallpaper or bubble corners.
+    private var bubbleSkeleton: (node: ChatLoadingPlaceholderNode, theme: PresentationTheme, wallpaper: TelegramWallpaper, corners: PresentationChatBubbleCorners)?
+    private var bubbleSkeletonParameters: NewsBubbleSkeletonParameters?
     private(set) var items: [CoreListComponentItem] = []
     private(set) var insets = UIEdgeInsets()
     /// The refresh drop's hold (spec §1.4): extra top inset while it loads. `insets` stay the resting ones, so the
@@ -527,14 +542,22 @@ final class NewsFeedListView: UIView {
     /// Until the list's first content arrives a skeleton stands in for it, moving with the list's offset (an
     /// overscroll while there are no rows); when it arrives, the skeleton fades out and, if `revealCascades`, the
     /// rows fade and rise in.
-    func setShowsSkeleton(_ value: Bool, revealCascades: Bool = true, theme: PresentationTheme, rowLayout: NewsSkeletonModelRow) {
+    /// `bubbles`: the list shows Bubbles, whose skeleton is a channel's loading bubbles on the wallpaper.
+    func setShowsSkeleton(_ value: Bool, revealCascades: Bool = true, theme: PresentationTheme, rowLayout: NewsSkeletonModelRow, bubbles: NewsBubbleSkeletonParameters? = nil) {
         self.skeletonParameters = (theme, rowLayout)
+        self.bubbleSkeletonParameters = bubbles
         if value {
             if !self.showsSkeleton {
                 self.showsSkeleton = true
                 self.skeletonView.layer.removeAllAnimations()
                 self.skeletonView.alpha = 1.0
+            }
+            if let bubbles {
+                self.skeletonView.isHidden = true
+                self.updateBubbleSkeleton(bubbles)
+            } else {
                 self.skeletonView.isHidden = false
+                self.removeBubbleSkeleton(animated: false)
             }
             self.layoutSkeleton()
         } else if self.showsSkeleton {
@@ -542,14 +565,44 @@ final class NewsFeedListView: UIView {
             if revealCascades {
                 self.pendingCascade = true
             }
-            // Measured on the mockup's Reload: the skeleton is gone in about 0.1 s as the rows start.
-            self.skeletonView.alpha = 0.0
-            self.skeletonView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.1, timingFunction: CAMediaTimingFunctionName.easeOut.rawValue, completion: { [weak self] _ in
-                guard let self, !self.showsSkeleton else {
-                    return
-                }
-                self.skeletonView.isHidden = true
-            })
+            self.removeBubbleSkeleton(animated: true)
+            if !self.skeletonView.isHidden {
+                // Measured on the mockup's Reload: the skeleton is gone in about 0.1 s as the rows start.
+                self.skeletonView.alpha = 0.0
+                self.skeletonView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.1, timingFunction: CAMediaTimingFunctionName.easeOut.rawValue, completion: { [weak self] _ in
+                    guard let self, !self.showsSkeleton else {
+                        return
+                    }
+                    self.skeletonView.isHidden = true
+                })
+            }
+        }
+    }
+
+    private func updateBubbleSkeleton(_ parameters: NewsBubbleSkeletonParameters) {
+        let presentationData = parameters.presentationData
+        if let current = self.bubbleSkeleton, current.theme === presentationData.theme, current.wallpaper == presentationData.chatWallpaper, current.corners == presentationData.chatBubbleCorners {
+            return
+        }
+        self.removeBubbleSkeleton(animated: false)
+        let node = ChatLoadingPlaceholderNode(context: parameters.context, theme: presentationData.theme, chatWallpaper: presentationData.chatWallpaper, bubbleCorners: presentationData.chatBubbleCorners, backgroundNode: parameters.wallpaperNode)
+        node.isUserInteractionEnabled = false
+        // Over the rows, as `skeletonView`.
+        self.insertSubview(node.view, aboveSubview: self.skeletonView)
+        self.bubbleSkeleton = (node, presentationData.theme, presentationData.chatWallpaper, presentationData.chatBubbleCorners)
+    }
+
+    private func removeBubbleSkeleton(animated: Bool) {
+        guard let node = self.bubbleSkeleton?.node else {
+            return
+        }
+        self.bubbleSkeleton = nil
+        // As the rows' skeleton: gone in about 0.15 s as the rows start.
+        node.fadeOut(duration: animated ? 0.15 : 0.0, completion: { [weak node] in
+            node?.view.removeFromSuperview()
+        })
+        if !animated {
+            node.view.removeFromSuperview()
         }
     }
 
@@ -610,12 +663,30 @@ final class NewsFeedListView: UIView {
     }
 
     private func layoutSkeleton() {
-        guard !self.skeletonView.isHidden, let (theme, rowLayout) = self.skeletonParameters else {
-            return
-        }
         // Rows start at the content inset; the skeleton moves with the first row, or with the overscroll while
         // there is none.
         let offset = self.scrollOffset(settled: false).knownValue ?? self.coreList.overscrollDistance
+        if let node = self.bubbleSkeleton?.node {
+            // The chat's placeholder stacks its bubbles up from its bottom: as tall as the stack, its top bubble starts
+            // at the rows' top, under the header.
+            let width = self.bounds.width
+            let insets = UIEdgeInsets(top: 0.0, left: self.insets.left, bottom: 0.0, right: self.insets.right)
+            var height = max(1.0, self.bounds.height)
+            if node.stackHeight <= 0.0 || node.bounds.width != width {
+                node.updateLayout(size: CGSize(width: width, height: height), isSidebarOpen: false, insets: insets, metrics: LayoutMetrics(), transition: .immediate)
+            }
+            height = max(height, node.stackHeight)
+            let frame = CGRect(origin: CGPoint(x: 0.0, y: self.insets.top - offset), size: CGSize(width: width, height: height))
+            if node.frame.size != frame.size {
+                node.frame = frame
+                node.updateLayout(size: frame.size, isSidebarOpen: false, insets: insets, metrics: LayoutMetrics(), transition: .immediate)
+            } else {
+                node.frame = frame
+            }
+        }
+        guard !self.skeletonView.isHidden, let (theme, rowLayout) = self.skeletonParameters else {
+            return
+        }
         let size = CGSize(width: max(1.0, self.bounds.width - self.insets.left - self.insets.right), height: max(1.0, self.bounds.height))
         self.skeletonView.frame = CGRect(origin: CGPoint(x: self.insets.left, y: self.insets.top - offset), size: size)
         self.skeletonView.update(size: size, theme: theme, rowLayout: rowLayout)
@@ -669,6 +740,27 @@ final class NewsFeedListView: UIView {
     static var feedbackRowsTransition: CoreListTransition {
         let spring = NewsSpring.rows
         return CoreListTransition(animation: .curve(duration: spring.settlingDuration, curve: .customSpring(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping, initialVelocity: 0.0)))
+    }
+
+    private var travelReference: (view: UIView, minY: CGFloat)?
+    private var travelTotal: CGFloat = 0.0
+
+    /// How far the content has scrolled down since the list was made, from any origin: followed on the first loaded
+    /// row's presented frame, so it is known deep in the feed where `scrollOffset` is not (the tab bar's minimize).
+    /// A different first row starts a new reference without adding.
+    func scrollTravel() -> CGFloat {
+        guard let range = self.coreList.loadedIndexRange, let view = self.coreList.loadedItemView(at: range.first) else {
+            return self.travelTotal
+        }
+        let minY = self.coreList.presentedFrame(of: view).minY
+        if let reference = self.travelReference, reference.view === view {
+            self.travelTotal += reference.minY - minY
+        } else if let reference = self.travelReference, let previous = (range.first ... range.last).lazy.compactMap({ self.coreList.loadedItemView(at: $0) }).first(where: { $0 === reference.view }) {
+            // The old first row is still loaded: it gives this step's travel.
+            self.travelTotal += reference.minY - self.coreList.presentedFrame(of: previous).minY
+        }
+        self.travelReference = (view, minY)
+        return self.travelTotal
     }
 
     func scrollOffset(settled: Bool) -> ScrollOffset {

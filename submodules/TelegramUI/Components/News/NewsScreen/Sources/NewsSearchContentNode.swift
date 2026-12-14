@@ -13,6 +13,7 @@ import CoreListComponentHost
 import LottieComponent
 import MultilineTextComponent
 import NewsFeedSupport
+import NewsPriceChart
 
 /// How many posts one search asks for. `feed.getForYou` has no offset, so this is the whole result.
 private let newsSearchLimit: Int32 = 50
@@ -47,6 +48,8 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
 
     /// The server's For you search, or the subscribed channels' posts without it.
     private let source: EngineFeedSource
+    /// A cashtag query's market (`NewsMarketCard`), shown over its posts once its candles are in.
+    private var market: NewsMarketModel?
 
     override var isSearching: Signal<Bool, NoError> {
         return self.isSearchingPromise.get()
@@ -98,6 +101,7 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
 
     deinit {
         self.searchDisposable.dispose()
+        self.market?.stop()
     }
 
     override func updatePresentationData(_ presentationData: PresentationData) {
@@ -112,7 +116,28 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
             return
         }
         self.query = query
+        self.updateMarket()
         self.search()
+    }
+
+    /// A cashtag query gets its ticker's market card; any other query none.
+    private func updateMarket() {
+        let ticker = newsCashtagTicker(self.query)
+        if ticker == self.market?.ticker {
+            return
+        }
+        self.market?.stop()
+        self.market = nil
+        if let ticker, let market = NewsMarketModel(ticker: ticker) {
+            self.market = market
+            market.updated = { [weak self, weak market] in
+                guard let self, let market, self.market === market else {
+                    return
+                }
+                self.updateResults(scrollToTop: false, transition: .easeInOut(duration: 0.25))
+            }
+            market.start()
+        }
     }
 
     private func search() {
@@ -185,6 +210,9 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         let strings = self.presentationData.strings
 
         var items: [CoreListComponentItem] = []
+        if let market = self.market, market.status == .loaded {
+            items.append(CoreListComponentItem(identity: AnyHashable("market"), component: AnyComponent(NewsMarketCardComponent(model: market, theme: theme))))
+        }
         if !self.query.isEmpty, let (resultsQuery, results) = self.results {
             switch results {
             case let .posts(entries, messages):
@@ -209,7 +237,7 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
 
         // As the posts, the last answer's state stays until the next query's answer arrives.
         var emptyQuery: String?
-        if !self.query.isEmpty, let (query, results) = self.results, case .posts = results, items.isEmpty {
+        if !self.query.isEmpty, let (query, results) = self.results, case .posts = results, items.isEmpty, self.market?.status != .loading {
             emptyQuery = query
         }
         self.updateEmptyResults(query: emptyQuery, size: layout.size, insets: insets)

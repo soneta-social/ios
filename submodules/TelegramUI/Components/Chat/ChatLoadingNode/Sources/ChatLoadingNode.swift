@@ -375,6 +375,21 @@ public final class ChatLoadingPlaceholderNode: ASDisplayNode {
         self.borderMaskNode.bounds = self.borderMaskNode.bounds.offsetBy(dx: 0.0, dy: inset)
     }
         
+    /// How tall the placeholder bubbles stand, from the bottom inset up, after the last `updateLayout`: a host with no
+    /// history list (News's Bubbles feed) gives it that height so the top bubble starts at its top.
+    public private(set) var stackHeight: CGFloat = 0.0
+    
+    /// Fades out without a history to hand over to (News's Bubbles feed), and stops the wallpaper's loop.
+    public func fadeOut(duration: Double, completion: @escaping () -> Void = {}) {
+        self.didAnimateOut = true
+        self.backgroundNode?.updateIsLooping(false)
+        let fromAlpha = CGFloat(self.layer.presentation()?.opacity ?? 1.0)
+        self.alpha = 0.0
+        self.layer.animateAlpha(from: fromAlpha, to: 0.0, duration: duration, removeOnCompletion: false, completion: { _ in
+            completion()
+        })
+    }
+    
     private var didAnimateOut = false
     /// Whether it has started fading out into the history (`animateOut`); it is not shown again after that.
     public var isHandingOver: Bool {
@@ -610,6 +625,7 @@ public final class ChatLoadingPlaceholderNode: ASDisplayNode {
             offset += messageSize.height
             index += 1
         }
+        self.stackHeight = offset
         
         if self.backgroundNode?.hasExtraBubbleBackground() == true {
             self.backgroundColorNode.isHidden = true

@@ -501,6 +501,11 @@ public final class TabBarComponent: Component {
     /// A horizontal regular bar takes iOS 27's portrait tab bar layout (`tabBarSystemItemsLayout`); without it, its
     /// items share the available width (`tabBarItemsLayout`), as where iOS would switch to its wide bar.
     public let usesSystemLayout: Bool
+    /// The bar folded to a circle showing the selected tab, as iOS 26's tab bar minimizes on scroll (a tab asks for it,
+    /// News as its feed scrolls down): the tabs fold as for an active search, but the circle stays at the bar's leading
+    /// end, and a tap on it calls `expand`. The horizontal bar only.
+    public let isMinimized: Bool
+    public let expand: (() -> Void)?
 
     public init(
         theme: PresentationTheme,
@@ -513,7 +518,9 @@ public final class TabBarComponent: Component {
         outerInsets: UIEdgeInsets,
         axis: Axis,
         isCompact: Bool,
-        usesSystemLayout: Bool = true
+        usesSystemLayout: Bool = true,
+        isMinimized: Bool = false,
+        expand: (() -> Void)? = nil
     ) {
         self.theme = theme
         self.tintSelectedItem = tintSelectedItem
@@ -526,6 +533,8 @@ public final class TabBarComponent: Component {
         self.axis = axis
         self.isCompact = isCompact
         self.usesSystemLayout = usesSystemLayout
+        self.isMinimized = isMinimized
+        self.expand = expand
     }
     
     public static func ==(lhs: TabBarComponent, rhs: TabBarComponent) -> Bool {
@@ -562,7 +571,20 @@ public final class TabBarComponent: Component {
         if lhs.usesSystemLayout != rhs.usesSystemLayout {
             return false
         }
+        if lhs.isMinimized != rhs.isMinimized {
+            return false
+        }
         return true
+    }
+
+    /// The tabs fold into the selected one's circle: for an active search (the circle hides off the leading edge) or
+    /// minimized (it stays).
+    fileprivate var isFolded: Bool {
+        return self.search?.isActive == true || self.isMinimizedOnAxis
+    }
+
+    fileprivate var isMinimizedOnAxis: Bool {
+        return self.isMinimized && self.axis == .horizontal
     }
 
     /// One tab as VoiceOver sees it. Activating it selects the tab.
@@ -707,7 +729,7 @@ public final class TabBarComponent: Component {
             }
             switch recognizer.state {
             case .began:
-                if let search = component.search, search.isActive {
+                if component.isFolded {
                 } else if let location = recognizer.trackedLocation(in: self), let itemId = self.item(at: location), let itemView = self.itemViews[itemId]?.view {
                     if let pendingDoubleTapItemValue = self.pendingDoubleTapItem, pendingDoubleTapItemValue.id != itemId {
                         self.pendingDoubleTapItem = nil
@@ -728,7 +750,7 @@ public final class TabBarComponent: Component {
                     self.state?.updated(transition: .spring(duration: 0.4), isLocal: true)
                 }
             case .changed:
-                if let search = component.search, search.isActive {
+                if component.isFolded {
                 } else if var selectionGestureState = self.selectionGestureState {
                     let translation = recognizer.translation(in: self)
                     selectionGestureState.current = selectionGestureState.start + (component.axis == .horizontal ? translation.x : translation.y)
@@ -741,6 +763,10 @@ public final class TabBarComponent: Component {
             case .ended, .cancelled:
                 if let search = component.search, search.isActive {
                     search.deactivate()
+                } else if component.isMinimizedOnAxis {
+                    if case .ended = recognizer.state {
+                        component.expand?()
+                    }
                 } else if let selectionGestureState = self.selectionGestureState {
                     self.selectionGestureState = nil
                     if case .ended = recognizer.state, let component = self.component {
@@ -793,7 +819,12 @@ public final class TabBarComponent: Component {
         }
         
         override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-            return super.hitTest(point, with: event)
+            let result = super.hitTest(point, with: event)
+            // Minimized, the strip beside the circle is the content's.
+            if result === self, self.component?.isMinimizedOnAxis == true {
+                return nil
+            }
+            return result
         }
         
         /// The tap without the gesture: what activating an item from VoiceOver does.
@@ -811,7 +842,7 @@ public final class TabBarComponent: Component {
                 let selectedId = self.overrideSelectedItemId ?? component.selectedId
                 var elements: [Any] = []
                 var validIds: [AnyHashable] = []
-                let accessibleIds = tabBarAccessibleItemIds(ids: component.items.map { $0.id }, selectedId: selectedId, isSearchActive: component.search?.isActive == true)
+                let accessibleIds = tabBarAccessibleItemIds(ids: component.items.map { $0.id }, selectedId: selectedId, isSearchActive: component.isFolded)
                 for item in component.items {
                     guard accessibleIds.contains(item.id), let itemView = self.itemViews[item.id]?.view, itemView.superview != nil else {
                         continue
@@ -996,7 +1027,7 @@ public final class TabBarComponent: Component {
                     component: AnyComponent(ItemComponent(
                         item: item,
                         theme: component.theme,
-                        isSearchActive: search?.isActive == true,
+                        isSearchActive: component.isFolded,
                         showsTitle: !component.isCompact,
                         isSelected: false,
                         tintSelectedItem: component.tintSelectedItem,
@@ -1011,7 +1042,7 @@ public final class TabBarComponent: Component {
                     component: AnyComponent(ItemComponent(
                         item: item,
                         theme: component.theme,
-                        isSearchActive: search?.isActive == true,
+                        isSearchActive: component.isFolded,
                         showsTitle: !component.isCompact,
                         isSelected: true,
                         tintSelectedItem: component.tintSelectedItem,
@@ -1037,7 +1068,7 @@ public final class TabBarComponent: Component {
                         self.liquidLensView.selectedContentView.addSubview(selectedItemComponentView)
                     }
 
-                    if let search, search.isActive {
+                    if component.isFolded {
                         if isItemSelected {
                             itemFrame.origin.x = floor((48.0 - itemSize.width) * 0.5)
                             itemTransition.setAlpha(view: itemComponentView, alpha: 1.0)
@@ -1088,6 +1119,9 @@ public final class TabBarComponent: Component {
                 tabsFrame.size = CGSize(width: 48.0, height: 48.0)
                 tabsFrame.origin.y = tabsSize.height - 48.0
                 tabsFrame.origin.x = -component.outerInsets.left - tabsFrame.width
+            } else if component.isMinimizedOnAxis {
+                tabsFrame.size = CGSize(width: 48.0, height: 48.0)
+                tabsFrame.origin.y = tabsSize.height - 48.0
             }
 
             transition.setFrame(view: self.contextGestureContainerView, frame: tabsFrame)
@@ -1101,7 +1135,7 @@ public final class TabBarComponent: Component {
                 drag: self.selectionGestureState.map { (origin: $0.current, itemLength: $0.itemLength) }
             )
             var isLensCollapsed = false
-            if let search, search.isActive {
+            if component.isFolded {
                 isLensCollapsed = true
                 lensSize = CGSize(width: 48.0, height: 48.0)
                 lensSelectionFrame = CGRect(x: 0.0, y: 0.0, width: 48.0, height: 48.0)

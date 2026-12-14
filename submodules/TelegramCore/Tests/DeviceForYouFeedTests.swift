@@ -82,7 +82,7 @@ final class DeviceForYouFeedTests: XCTestCase {
     }
 
     func testCandidatesRankByListsNamingThemAndSkipExcluded() {
-        let lists: [(weight: Int, channelIds: [PeerId])] = [
+        let lists: [(weight: Double, channelIds: [PeerId])] = [
             (1, [self.channel(10), self.channel(11), self.channel(12)]),
             (1, [self.channel(12), self.channel(13)]),
             (2, [self.channel(13), self.channel(14), self.channel(14)]),
@@ -115,5 +115,45 @@ final class DeviceForYouFeedTests: XCTestCase {
 
         let ids = [forYouFeedCacheEntryId(), deviceForYouFeedCacheEntryId(), deviceFeedPreferencesEntryId(), feedInterestCategoriesEntryId(), addedFeedCacheEntryId(filterId: 0)]
         XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    func testTheDefaultMixRanksAsBeforeThePanel() {
+        XCTAssertEqual(DeviceForYouRanking(mix: nil), DeviceForYouRanking(mix: EngineFeedMix(shares: [EngineFeedMix.fresh: 1.0 / 3.0, EngineFeedMix.popular: 1.0 / 3.0, EngineFeedMix.newChannels: 1.0 / 3.0])))
+        let ranking = DeviceForYouRanking.default
+        XCTAssertEqual(ranking.halfLife, 2.0 * 24.0 * 60.0 * 60.0, accuracy: 1.0)
+        XCTAssertEqual(ranking.popularityExponent, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(ranking.generalListWeight, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(ranking.seedListWeight, 1.0, accuracy: 0.0001)
+    }
+
+    func testFreshAloneRanksByAgeNotEngagement() {
+        let ranking = DeviceForYouRanking(mix: EngineFeedMix(shares: [EngineFeedMix.fresh: 1.0]))
+        XCTAssertEqual(ranking.popularityExponent, 0.0)
+        XCTAssertEqual(ranking.generalListWeight, 0.0)
+        // A popular older post and a quiet new one: with Popular at 0 the new one wins.
+        let posts = [self.post(1, 1, age: 2 * 24 * 60 * 60, engagement: 10000), self.post(1, 2, age: 60, engagement: 10)]
+        let picks = deviceForYouChannelPicks(posts, now: self.now, shown: [], limit: 1, ranking: ranking)
+        XCTAssertEqual(picks.first?.messages.first?.id, posts[1].message.id)
+        let popular = deviceForYouChannelPicks(posts, now: self.now, shown: [], limit: 1, ranking: DeviceForYouRanking(mix: EngineFeedMix(shares: [EngineFeedMix.popular: 1.0])))
+        XCTAssertEqual(popular.first?.messages.first?.id, posts[0].message.id)
+    }
+
+    func testStoredPreferencesWithoutAMixStillDecode() throws {
+        let old = #"{"likedChannelIds":[1],"hiddenChannelIds":[2]}"#
+        let decoded = try JSONDecoder().decode(DeviceFeedPreferences.self, from: Data(old.utf8))
+        XCTAssertEqual(decoded, DeviceFeedPreferences(likedChannelIds: [1], hiddenChannelIds: [2]))
+        let mix = EngineFeedMix(shares: [EngineFeedMix.fresh: 0.5, EngineFeedMix.popular: 0.5])
+        let voted = DeviceFeedPreferences(likedChannelIds: [], hiddenChannelIds: [], mix: mix).voting(channelId: self.channel(1), like: true)
+        XCTAssertEqual(voted.mix, mix)
+    }
+
+    /// The mix goes into the cache through Postbox's Codable encoder, which traps on a dictionary of numbers.
+    func testAMixSurvivesPostboxStorage() throws {
+        let mix = EngineFeedMix(shares: [EngineFeedMix.fresh: 0.69, EngineFeedMix.popular: 0.16, EngineFeedMix.newChannels: 0.15])
+        let preferences = DeviceFeedPreferences(likedChannelIds: [1], hiddenChannelIds: [2], mix: mix)
+        let entry = try XCTUnwrap(CodableEntry(preferences))
+        XCTAssertEqual(entry.get(DeviceFeedPreferences.self), preferences)
+        let withoutMix = DeviceFeedPreferences(likedChannelIds: [3], hiddenChannelIds: [])
+        XCTAssertEqual(try XCTUnwrap(CodableEntry(withoutMix)).get(DeviceFeedPreferences.self), withoutMix)
     }
 }

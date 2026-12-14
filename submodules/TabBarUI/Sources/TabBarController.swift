@@ -263,6 +263,16 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         self.tabBarControllerNode.updateIsTabBarEnabled(value, transition: transition)
     }
     
+    public func updateIsTabBarMinimized(_ value: Bool, transition: ContainedViewLayoutTransition) {
+        guard self.isNodeLoaded, self.tabBarControllerNode.tabBarMinimized != value else {
+            return
+        }
+        self.tabBarControllerNode.tabBarMinimized = value
+        if let layout = self.validLayout {
+            self.containerLayoutUpdated(layout, transition: transition)
+        }
+    }
+
     public func updateIsTabBarHidden(_ value: Bool, transition: ContainedViewLayoutTransition) {
         self.tabBarControllerNode.tabBarHidden = value
         if let layout = self.validLayout {
@@ -399,6 +409,9 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         self.displayNode.view.addGestureRecognizer(tabSwipeRecognizer)
         
         self.updateSelectedIndex()
+        self.tabBarControllerNode.expandTabBar = { [weak self] in
+            self?.updateIsTabBarMinimized(false, transition: .animated(duration: 0.4, curve: .spring))
+        }
         self.displayNodeDidLoad()
     }
     
@@ -412,6 +425,8 @@ open class TabBarControllerImpl: ViewController, TabBarController {
         
         // A selection made any other way ends a swipe between tabs where it is.
         self.finishTabSwipeImmediately()
+        // Another tab shows the whole bar.
+        self.tabBarControllerNode.tabBarMinimized = false
         
         var animated = animated
         if let layout = self.validLayout, case .regular = layout.metrics.widthClass {

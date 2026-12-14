@@ -203,3 +203,54 @@ public struct EngineInterestCategories: Codable, Hashable {
         self.selectedIds = selectedIds
     }
 }
+
+/// The News tuning panel's mix: shares that add up to 1, by key. The feed built on the device reads `fresh`, `popular`
+/// and `newChannels` (`DeviceForYouRanking`); the server's feed takes its topics only on or off
+/// (`feed.setInterestCategories`), so its keys (`topic(_:)`) are kept for the panel alone.
+public struct EngineFeedMix: Codable, Equatable {
+    public static let fresh = "fresh"
+    public static let popular = "popular"
+    public static let newChannels = "newChannels"
+
+    public static func topic(_ id: Int32) -> String {
+        return "topic:\(id)"
+    }
+
+    public var shares: [String: Double]
+
+    public init(shares: [String: Double]) {
+        self.shares = shares
+    }
+
+    // Stored as a list of entries: Postbox's Codable encoder takes no dictionary of numbers (it traps on a
+    // `Double` in a single-value container), and no array of them either.
+    private struct Entry: Codable {
+        let key: String
+        let share: Double
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case entries
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let entries = try container.decode([Entry].self, forKey: .entries)
+        var shares: [String: Double] = [:]
+        for entry in entries {
+            shares[entry.key] = entry.share
+        }
+        self.shares = shares
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        let entries = self.shares.keys.sorted().map { Entry(key: $0, share: self.shares[$0] ?? 0.0) }
+        try container.encode(entries, forKey: .entries)
+    }
+
+    /// A key's share, 0 for a key the mix does not have.
+    public func share(_ key: String) -> Double {
+        return self.shares[key] ?? 0.0
+    }
+}

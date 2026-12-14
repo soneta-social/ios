@@ -14,6 +14,7 @@ final class TabBarControllerNode: ASDisplayNode {
         let layout: ContainerViewLayout
         let toolbar: Toolbar?
         let isTabBarHidden: Bool
+        let isTabBarMinimized: Bool
         let currentControllerSearchState: ViewController.TabBarSearchState?
         /// The side placement depends on it, and with it the bottom inset the tab gets.
         let itemCount: Int
@@ -22,12 +23,14 @@ final class TabBarControllerNode: ASDisplayNode {
             layout: ContainerViewLayout,
             toolbar: Toolbar?,
             isTabBarHidden: Bool,
+            isTabBarMinimized: Bool,
             currentControllerSearchState: ViewController.TabBarSearchState?,
             itemCount: Int
         ) {
             self.layout = layout
             self.toolbar = toolbar
             self.isTabBarHidden = isTabBarHidden
+            self.isTabBarMinimized = isTabBarMinimized
             self.currentControllerSearchState = currentControllerSearchState
             self.itemCount = itemCount
         }
@@ -202,6 +205,10 @@ final class TabBarControllerNode: ASDisplayNode {
             }
         }
     }
+
+    /// The bar folded to the selected tab's circle (`TabBarComponent.isMinimized`); a tap on it calls `expandTabBar`.
+    var tabBarMinimized = false
+    var expandTabBar: (() -> Void)?
     
     /// Where the bar goes in `layout` when it is vertical, nil for the horizontal bar. Every path that lays
     /// out a tab asks this, so they agree on whether the bar's inset applies.
@@ -211,7 +218,7 @@ final class TabBarControllerNode: ASDisplayNode {
     
     /// The bottom inset the current tab gets, or nil to leave the tab's own.
     func containerLayoutUpdated(_ layout: ContainerViewLayout, toolbar: Toolbar?, transition: ContainedViewLayoutTransition) -> CGFloat? {
-        let params = Params(layout: layout, toolbar: toolbar, isTabBarHidden: self.tabBarHidden, currentControllerSearchState: self.currentController?.tabBarSearchState, itemCount: self.tabBarItems.count)
+        let params = Params(layout: layout, toolbar: toolbar, isTabBarHidden: self.tabBarHidden, isTabBarMinimized: self.tabBarMinimized, currentControllerSearchState: self.currentController?.tabBarSearchState, itemCount: self.tabBarItems.count)
         if let layoutResult = self.layoutResult, layoutResult.params == params {
             return layoutResult.bottomInset
         } else {
@@ -360,7 +367,11 @@ final class TabBarControllerNode: ASDisplayNode {
                 outerInsets: UIEdgeInsets(top: 0.0, left: tabBarSideInset, bottom: tabBarBottomInset, right: tabBarSideInset),
                 axis: sidePlacement == nil ? .horizontal : .vertical,
                 isCompact: isCompact,
-                usesSystemLayout: !isWide
+                usesSystemLayout: !isWide,
+                isMinimized: self.tabBarMinimized && sidePlacement == nil,
+                expand: { [weak self] in
+                    self?.expandTabBar?()
+                }
             )),
             environment: {},
             containerSize: sidePlacement?.frame.size ?? CGSize(width: params.layout.size.width - tabBarSideInset * 2.0, height: 100.0)

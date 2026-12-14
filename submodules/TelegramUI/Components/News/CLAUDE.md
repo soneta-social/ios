@@ -300,6 +300,16 @@ header's switch shows Expanded's arrows for Bubbles (`newsDisplayModeArrows`).
 - **The avatar** is a bottom-edge floating run attachment (`NewsBubbleAvatarAttachedItem`, 34 pt at x 7, the chat's),
   keyed by the channel. Row height and avatar geometry: `NewsBubblePostLayout.swift` (NewsFeedSupport, tested).
 - **A switch into or out of Bubbles crossfades**, with no morph (`touchesBubbles` in `update`).
+- **The first post stands 12 pt under the search** (`NewsBubblePostMetrics.topSpacing`, 2026-12-14): a bubble row's
+  spacing is all under it, so the feeds' top inset grows by it in Bubbles (`NewsScreenNode.feedListInsets`; a row's
+  padding would need to know it is first, and the interests block or an ad can be). `listInsets` stays the header's
+  (`headerBottom`), and a mode switch moves the first row with the inset's edge.
+- **A loading list shows a channel's loading bubbles** (2026-12-14): `NewsFeedListView.setShowsSkeleton(…, bubbles:)`
+  puts the chat's `ChatLoadingPlaceholderNode` (as a channel, on the screen's wallpaper node, its shimmer and wallpaper
+  loop) in place of the rows' skeleton, whose plain background covered the wallpaper with white. The placeholder stacks
+  its bubbles up from its bottom, so it is laid out as tall as its stack (`stackHeight`) and its top bubble starts at
+  the rows' top; it rides the first row's offset as the rows' skeleton does, and goes with `fadeOut` (no history list
+  to hand over to). Made again for a new theme, wallpaper or bubble corners.
 - **Sponsored posts keep their Expanded row** in Bubbles (`newsAdItem`): the badge and its menu stay. On the wallpaper
   the row stands on a card (`drawsBubbleCard`, 2026-12-09): the incoming bubble's fill and `mainRadius`, 6 pt in from
   the row's sides and a bubble's spacing above the next row, in `contentView` (it lifts and swipes with the row); the
@@ -495,6 +505,55 @@ goes to `feed.*`:
 - **Checking it on an account the server offers its feed to**: `TG_NEWS_FEED_SOURCE=device` (debug builds;
   `SIMCTL_CHILD_TG_NEWS_FEED_SOURCE=device` for `simctl launch`). On 2026-12-13 the server did give Soneta's own
   `api_id` its feed (the test account's For you came from `feed.getForYou`).
+
+## From FeedPrototype: cashtags, the tuning panel, the minimized tab bar (Soneta, 2026-12-14)
+
+After github.com/IlyaGrshin/FeedPrototype (GPL-2.0, commit 535d3c1). Its strings are English literals, not
+`PresentationStrings`, for now.
+
+- **Tags open the search.** A tap on a hashtag or cashtag in an expanded or bubble post
+  (`ChatMessageFeedItemActions.openHashtag`, passed through `NewsFeedPostExpandedContent.openHashtag`) opens News
+  search with the tag as its query, without the keyboard (`NewsScreenNode.openSearch(query:)`); with the search open
+  it replaces the query. Compact rows draw plain text and take no tag taps. A cashtag reaches the bubble as a
+  `.Hashtag` entity whose text starts with `$`.
+- **A cashtag query gets a market card** over its posts (`NewsMarketCard.swift`, `NewsMarket.swift` in
+  NewsFeedSupport, tested): `newsCashtagTicker` reads the ticker, `NewsMarketModel` loads candles for `<TICKER>USDT`
+  from Bybit's public spot API, Binance's public market data if Bybit fails (no keys; Telegram's API has no market
+  data), per period on first show and the shown one every minute. The card appears once the first period's candles
+  are in and never for a ticker neither exchange trades (`USDT` itself included). Price, change over the period or
+  at the scrubbed candle, the chart (line or candles, `NewsPriceChart`, FeedPrototype's `PriceChart` vendored), 1D /
+  1W / 1M / 1Y. No "Buy". The search's empty state waits while the card is loading.
+- **The tuning panel** (the header's leading sparkles button, `NewsTuneButtonComponent`; `NewsFeedTuningPanel.swift`)
+  is a context menu's custom page out of the button, across the screen (the menu gives a custom page the screen's
+  width and keeps a reference menu 16 pt from its edges, so the panel takes the width less those): one slider per row whose shares always add up to 100 %
+  (`newsMixShares`, `newsMixPercents`, tested) and Apply. Apply stores the mix (`TelegramEngine.Feed.setFeedMix`,
+  `EngineFeedMix`, kept with the device feed's votes) and shows For you from its top, reloading, while the panel
+  "thinks" (`NewsFeedTuningAnalysisView`, FeedPrototype's analysis): the rows fade, their icons fly into bubbles (glass
+  from iOS 26, one `UIGlassContainerEffect`; plain discs before) on a ring turning around the News tab's icon, lit in
+  turn over a shimmering "Preparing your feed…". **The checkmark waits for the feed**: at least 2.4 s, then until For
+  you's reload has ended (`NewsForYouFeedBinding.reloadFeed(completion:)` / `applyInterests(_:completion:)`, fired when
+  `NewsReloadTracker` ends the reload, its 5 s timeout included), at most 10 s. The work starts on the screen whoever
+  listens (`applyTuning` returns only its end), so a tap outside closing the panel mid-way still applies the mix. Then
+  the bubbles merge into a blue drop, which swells with a drawn checkmark ("Your feed is ready"), Telegram's shockwave
+  (`SpaceWarpNodeImpl` as an overlay on the window, not under Reduce Motion) runs out of it, and the menu folds 1.5 s
+  later. The warp bends its content node and is black where that is empty, so it bends a snapshot of the window and
+  fades out as the wave ends. **The mix is stored as a list of entries**: Postbox's Codable encoder traps on a
+  dictionary of numbers (`testAMixSurvivesPostboxStorage`; a JSON round trip does not catch it). Rows by source:
+  - **server**: the server's interest categories; the server takes a topic only on or off, so a row at 5 % or more
+    is selected (`newsMixSelectedTopics`) through `NewsForYouFeedBinding.applyInterests`, which then reloads For you.
+    Before the categories load the panel says so and Apply is off.
+  - **device**: Fresh, Popular, New channels (`DeviceForYouRanking`, TelegramCore, tested): the half-life (2 days at
+    a third), the exponent on engagement over the median (1 at a third, 0 without Popular), and the weight of the
+    general recommendations list against the seeds' lists. At a third each the feed ranks as before the panel. Apply
+    makes the live context build its channel list again (`ForYouFeedContext.mixChanged`) and reloads.
+- **The tab bar folds to a circle** as the feed scrolls down and unfolds as it scrolls up or nears the top
+  (`NewsTabBarMinimize`, tested; 24 pt of travel, always whole in the top 80 pt). The travel is followed on the
+  first loaded row (`NewsFeedListView.scrollTravel`): deep in the feed row 0 is not loaded and the offset from the
+  top is unknown. A flight reports nothing until it ends, so a fling folds or unfolds as it lands. `TabBarController
+  .updateIsTabBarMinimized` → `TabBarComponent.isMinimized`, which folds the tabs as for an active search but keeps
+  the circle at the bar's leading end; a tap on it unfolds (`expand`), another tab unfolds it, and News starts whole
+  at every appear and page switch. Minimized, the strip beside the circle passes touches to the content. Not the
+  vertical bar (iPhone Duo). A circle tap does not tell News, so the next fold needs a scroll up first.
 
 ## Spoilers: a tap reveals them (2026-11-25)
 

@@ -151,7 +151,7 @@ final class NewsBubblePostContentView: UIView {
             content.openMessage(id)
         }, requestUpdate: { [weak self] in
             self?.scheduleRelayout()
-        }, textSelection: content.textSelection, searchTextHighlight: component.searchQuery, toggleReaction: content.toggleReaction, openComments: content.openComments, openStarsReaction: content.openStarsReaction)
+        }, textSelection: content.textSelection, searchTextHighlight: component.searchQuery, toggleReaction: content.toggleReaction, openComments: content.openComments, openStarsReaction: content.openStarsReaction, openHashtag: content.openHashtag)
         let item = context.sharedContext.makeChatMessageFeedBubbleItem(context: context, messages: messages, presentationData: content.presentationData, accountPeer: content.accountPeer, availableReactions: content.availableReactions, backgroundNode: content.wallpaperNode, actions: actions)
         self.slot.update(item: item, width: width, synchronousLoad: synchronousLoad)
         self.slot.setTextSelectionAvailable(content.textSelection != nil)

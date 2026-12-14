@@ -104,6 +104,13 @@ protocol ForYouFeedContextSource: AnyObject {
     func refresh()
     /// Ends the hold a source created with its requests held began (News shown at last). Later calls do nothing.
     func releaseRequests()
+    /// The tuning panel's mix changed (`TelegramEngine.Feed.setFeedMix`). The server's feed takes none of it.
+    func mixChanged()
+}
+
+extension ForYouFeedContextSource {
+    func mixChanged() {
+    }
 }
 
 /// A source as `QueueLocalObject` holds it (a class, which an existential is not).
@@ -299,6 +306,14 @@ public final class ForYouFeedContext {
     public func refresh() {
         self.impl.with { impl in
             impl.source.refresh()
+        }
+    }
+
+    /// The feed mix was set (`TelegramEngine.Feed.setFeedMix`): a feed built on the device builds its channel list again
+    /// at its next batch. Call `refresh()` after it to show the new mix.
+    public func mixChanged() {
+        self.impl.with { impl in
+            impl.source.mixChanged()
         }
     }
 }
