@@ -45,12 +45,16 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
     /// A drag of the results began.
     var willBeginDragging: (() -> Void)?
 
+    /// The server's For you search, or the subscribed channels' posts without it.
+    private let source: EngineFeedSource
+
     override var isSearching: Signal<Bool, NoError> {
         return self.isSearchingPromise.get()
     }
 
-    init(context: AccountContext, presentationData: PresentationData, itemEnvironment: @escaping (NewsFeedListView) -> NewsFeedItemEnvironment?) {
+    init(context: AccountContext, source: EngineFeedSource, presentationData: PresentationData, itemEnvironment: @escaping (NewsFeedListView) -> NewsFeedItemEnvironment?) {
         self.context = context
+        self.source = source
         self.presentationData = presentationData
         self.itemEnvironment = itemEnvironment
 
@@ -122,10 +126,11 @@ final class NewsSearchContentNode: SearchDisplayControllerContentNode {
         }
         self.isSearchingPromise.set(true)
         let engine = self.context.engine
+        let source = self.source
         // The delay comes before the request, so a query replaced while typing is never sent.
         let signal: Signal<Results, NoError> = (Signal<[EngineFeedEntry]?, NoError>.complete()
         |> delay(newsSearchDelay, queue: .mainQueue())
-        |> then(engine.feed.searchForYouPosts(query: query, limit: newsSearchLimit)))
+        |> then(engine.feed.searchForYouPosts(query: query, limit: newsSearchLimit, source: source)))
         |> mapToSignal { entries -> Signal<Results, NoError> in
             guard let entries else {
                 return .single(.failed)

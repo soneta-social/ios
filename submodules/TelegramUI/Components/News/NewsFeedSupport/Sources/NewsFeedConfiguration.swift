@@ -49,3 +49,16 @@ public func isNewsFeedEnabled(appConfiguration: AppConfiguration, isPremium: Boo
         return false
     }
 }
+
+/// Whether News is shown: the tab, and Contacts' row in Settings, which the tab takes the place of. Soneta shows it to
+/// every account. Where the server does not offer its feed (`isNewsFeedEnabled`, which still decides what is the
+/// server's own: Add to News, the channel bar's News states, the title's mute badge), the feeds are built on the device
+/// (`newsFeedSource`).
+public func isNewsTabEnabled(appConfiguration: AppConfiguration, isPremium: Bool) -> Bool {
+    return true
+}
+
+/// Where News' feeds come from: the server's feed where `isNewsFeedEnabled` offers it, built on the device otherwise.
+public func newsFeedSource(appConfiguration: AppConfiguration, isPremium: Bool, apiIsAvailable: Bool = newsFeedApiIsAvailable) -> EngineFeedSource {
+    return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium, apiIsAvailable: apiIsAvailable) ? .server : .device
+}

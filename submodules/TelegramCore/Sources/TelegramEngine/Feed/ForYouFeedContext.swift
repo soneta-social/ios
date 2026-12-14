@@ -96,7 +96,26 @@ func _internal_searchForYouPosts(account: Account, query: String, limit: Int32) 
     }
 }
 
-private final class ForYouFeedContextImpl {
+/// What `ForYouFeedContext` drives: the server's feed (`ForYouFeedContextImpl`) or the device-built one
+/// (`DeviceForYouFeedContextImpl`).
+protocol ForYouFeedContextSource: AnyObject {
+    var stateSignal: Signal<ForYouFeedContext.State, NoError> { get }
+    func loadMore()
+    func refresh()
+    /// Ends the hold a source created with its requests held began (News shown at last). Later calls do nothing.
+    func releaseRequests()
+}
+
+/// A source as `QueueLocalObject` holds it (a class, which an existential is not).
+final class ForYouFeedSourceBox {
+    let source: ForYouFeedContextSource
+
+    init(source: ForYouFeedContextSource) {
+        self.source = source
+    }
+}
+
+private final class ForYouFeedContextImpl: ForYouFeedContextSource {
     private let queue: Queue
     private let account: Account
 
@@ -221,7 +240,8 @@ private final class ForYouFeedContextImpl {
     }
 }
 
-/// The For you feed (`feed.getForYou`). Every batch the server hands out is never returned again, so the
+/// The For you feed: the server's (`feed.getForYou`) or, with `EngineFeedSource.device`, one built from channel
+/// recommendations (`DeviceForYouFeedContextImpl`). Every batch the server hands out is never returned again, so the
 /// list is kept and persisted; new batches come only from `loadMore()` and `refresh()`.
 public final class ForYouFeedContext {
     public struct State: Equatable {
@@ -235,13 +255,13 @@ public final class ForYouFeedContext {
     }
 
     private let queue: Queue = .mainQueue()
-    private let impl: QueueLocalObject<ForYouFeedContextImpl>
+    private let impl: QueueLocalObject<ForYouFeedSourceBox>
 
     public var state: Signal<State, NoError> {
         return Signal { subscriber in
             let disposable = MetaDisposable()
             self.impl.with { impl in
-                disposable.set(impl.stateSignal.start(next: { value in
+                disposable.set(impl.source.stateSignal.start(next: { value in
                     subscriber.putNext(value)
                 }))
             }
@@ -251,29 +271,34 @@ public final class ForYouFeedContext {
 
     /// `requestsHeld`: the context reads what is stored but sends no request until `releaseRequests()` (News loaded
     /// before it is shown); what it is asked for meanwhile runs then, in order.
-    init(account: Account, requestsHeld: Bool) {
+    init(account: Account, source: EngineFeedSource, requestsHeld: Bool) {
         let queue = self.queue
         self.impl = QueueLocalObject(queue: queue, generate: {
-            return ForYouFeedContextImpl(queue: queue, account: account, requestsHeld: requestsHeld)
+            switch source {
+            case .server:
+                return ForYouFeedSourceBox(source: ForYouFeedContextImpl(queue: queue, account: account, requestsHeld: requestsHeld))
+            case .device:
+                return ForYouFeedSourceBox(source: DeviceForYouFeedContextImpl(queue: queue, account: account, requestsHeld: requestsHeld))
+            }
         })
     }
 
     /// Ends the hold `requestsHeld` began. Later calls do nothing.
     public func releaseRequests() {
         self.impl.with { impl in
-            impl.releaseRequests()
+            impl.source.releaseRequests()
         }
     }
 
     public func loadMore() {
         self.impl.with { impl in
-            impl.loadMore()
+            impl.source.loadMore()
         }
     }
 
     public func refresh() {
         self.impl.with { impl in
-            impl.refresh()
+            impl.source.refresh()
         }
     }
 }

@@ -1,6 +1,16 @@
 import Foundation
 import Postbox
 
+/// Where News' feeds come from.
+public enum EngineFeedSource: Equatable {
+    /// The server's feed API (`feed.*`), for accounts the app config's `news_feed` offers it to.
+    case server
+    /// Built on the device from ordinary methods, for every other account: Added from the subscribed channels'
+    /// history (`LocalChannelsFeedContextImpl`), For you from channel recommendations (`DeviceForYouFeedContextImpl`),
+    /// search over the subscribed channels (`messages.searchGlobal`). Nothing is sent to `feed.*`.
+    case device
+}
+
 /// A post's place in a feed: `feedPosition(date, peer, id)` on the wire.
 public struct EngineFeedPosition: Codable, Hashable, Comparable, CustomStringConvertible {
     public let date: Int32

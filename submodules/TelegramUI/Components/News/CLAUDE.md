@@ -451,11 +451,11 @@ Telegram Premium, `disabled` none (`newsFeedAccess`, NewsFeedSupport, tested). T
 News is off. The old key, `news_feed_enabled` (a bool or a number), is not read, and neither is `dev`: a dev account
 gets News as any other.
 
-- **One gate** (`isNewsFeedEnabled`): the tab, Add to News, the channel bar's News states, the title's mute badge,
-  Settings' Contacts row, and both feeds, which are always the server's (For you from `feed.getForYou`, Added from
-  `feed.getFeed`). An account without Premium under `premium` gets no tab and no upsell. There is no News without the
-  server's feed: the Added page built on the device from the subscribed channels (`AddedFeedSource.localChannels`,
-  `LocalChannelsFeedContextImpl`, for dev accounts the server's feed was not offered to) was removed on 2026-11-26.
+- **Soneta shows News to every account** (2026-12-13; `isNewsTabEnabled`, always true: the tab and Settings' Contacts
+  row). `isNewsFeedEnabled` now decides only what is the server's: the feeds' source (`newsFeedSource`), Add to News,
+  the channel bar's News states and the title's mute badge. In October the server handed its feed only to the official app's
+  sessions; since then it has given it to Soneta's `api_id` too, so the device-built feeds (next section) are for
+  accounts `news_feed` leaves out (`premium` without Premium, `disabled`, missing).
 - **Premium is read live.** The gate takes `isPremium`. The tab bar follows the account peer's Premium status with the
   app config (`ApplicationContext.showNewsTabDisposable`), so the tab comes and goes with a subscription. Settings' rows
   read it from their own data's account peer (`data.peer`), which rebuilds them: `context.isPremium` is set by a
@@ -467,6 +467,34 @@ gets News as any other.
 - **Losing access mid-session.** The tab goes as soon as the app config or the Premium status says so. A request refused
   before that (a config not yet refreshed) shows the feed's error row with Retry; neither feed context retries a failed
   request by itself, and the list asks for more only when it arrives at its bottom edge or its posts grew.
+
+## Without the server's feed: feeds built on the device (Soneta, 2026-12-13)
+
+`newsFeedSource` (NewsFeedSupport, tested) picks `EngineFeedSource.server` where `isNewsFeedEnabled` offers the feed and
+`.device` otherwise, once per `NewsScreenNode`; the bindings, the search and the votes take it. With `.device` nothing
+goes to `feed.*`:
+
+- **Added** is `LocalChannelsFeedContextImpl` (TelegramCore, brought back from before 2026-11-26): the latest posts of
+  the 40 most recently active subscribed broadcast channels (main and archived lists), each a Postbox history view
+  whose holes fill as a chat's do, merged newest first, live, with a local read mark (filter -1). Held, its views track
+  no holes (`LocalChannelsFeedHoldTests`).
+- **For you** is `DeviceForYouFeedContextImpl` (`DeviceForYouFeedContext.swift`): channels from
+  `channels.getChannelRecommendations` (the general list and up to 12 seeds' lists: liked channels first, counting
+  twice, then the most active subscribed ones), ranked by how many lists name them, without subscribed or hidden ones;
+  rebuilt every 6 h. A batch reads the next channels' latest 15 posts (`messages.getHistory`, stored out of history as
+  the server feed's posts are) until it has 6 picks or has read 24 channels, at most 2 per channel: engagement (views
+  + 20 × reactions + 30 × forwards) over the channel's median, halved per 2 days of age, nothing older than 14 days or
+  shown before. Picks are interleaved so a channel's posts are not adjacent. At the list's end, the visited channels'
+  own recommendations extend it once per batch; with nothing new it is exhausted. A refresh starts the list again from
+  its top (shown posts are skipped) and prepends. Stored in its own cache entry (`deviceForYouFeed`), with the plan and
+  the last 3000 shown ids. The pure parts are tested (`DeviceForYouFeedTests`).
+- **Votes** stay on the device (`DeviceFeedPreferences`): Interesting makes the channel a seed, Not Interested hides it.
+- **Search** is the subscribed channels' posts (`messages.searchGlobal`, broadcasts only).
+- **No ads, no interests block**: their contexts stay held and no interests are read.
+- Feed events and read metrics are still reported as before (the server may refuse them).
+- **Checking it on an account the server offers its feed to**: `TG_NEWS_FEED_SOURCE=device` (debug builds;
+  `SIMCTL_CHILD_TG_NEWS_FEED_SOURCE=device` for `simctl launch`). On 2026-12-13 the server did give Soneta's own
+  `api_id` its feed (the test account's For you came from `feed.getForYou`).
 
 ## Spoilers: a tap reveals them (2026-11-25)
 

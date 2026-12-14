@@ -248,6 +248,24 @@ final class NewsFeedSupportTests: XCTestCase {
         XCTAssertEqual(isNewsFeedEnabled(appConfiguration: self.configuration(.string("enabled"), dev: nil), isPremium: false), newsFeedApiIsAvailable)
     }
 
+    // Soneta shows News to every account; the feeds are the server's only where the server offers them.
+    func testTheTabIsShownToEveryAccount() {
+        for value in [nil, "enabled", "premium", "disabled"] as [String?] {
+            for isPremium in [false, true] {
+                XCTAssertTrue(isNewsTabEnabled(appConfiguration: self.configuration(value.map { .string($0) }, dev: nil), isPremium: isPremium))
+            }
+        }
+    }
+
+    func testFeedsAreBuiltOnTheDeviceWithoutTheServersFeed() {
+        XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(.string("enabled"), dev: nil), isPremium: false, apiIsAvailable: true), .server)
+        XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(.string("premium"), dev: nil), isPremium: true, apiIsAvailable: true), .server)
+        XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(.string("premium"), dev: nil), isPremium: false, apiIsAvailable: true), .device)
+        XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(.string("disabled"), dev: nil), isPremium: true, apiIsAvailable: true), .device)
+        XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(nil, dev: nil), isPremium: true, apiIsAvailable: true), .device)
+        XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(.string("enabled"), dev: nil), isPremium: true, apiIsAvailable: false), .device)
+    }
+
     // MARK: preview text
 
     func testShortTextKeepsItsEntities() {
