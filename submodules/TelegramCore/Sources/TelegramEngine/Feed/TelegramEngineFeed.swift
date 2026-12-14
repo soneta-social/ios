@@ -95,13 +95,13 @@ public extension TelegramEngine {
         }
 
         /// `requestsHeld`: no request leaves until the context's `releaseRequests()` (News loaded before it is shown).
-        public func addedFeedContext(filterId: Int32, requestsHeld: Bool) -> AddedFeedContext {
-            return AddedFeedContext(account: self.account, filterId: filterId, requestsHeld: requestsHeld)
+        public func addedFeedContext(filterId: Int32, source: EngineFeedSource, requestsHeld: Bool) -> AddedFeedContext {
+            return AddedFeedContext(account: self.account, filterId: filterId, source: source, requestsHeld: requestsHeld)
         }
 
         /// `requestsHeld`: no request leaves until the context's `releaseRequests()` (News loaded before it is shown).
-        public func forYouFeedContext(requestsHeld: Bool) -> ForYouFeedContext {
-            return ForYouFeedContext(account: self.account, requestsHeld: requestsHeld)
+        public func forYouFeedContext(source: EngineFeedSource, requestsHeld: Bool) -> ForYouFeedContext {
+            return ForYouFeedContext(account: self.account, source: source, requestsHeld: requestsHeld)
         }
 
         /// A feed's sponsored posts. `requestsHeld`: nothing is published or requested until the context's
@@ -123,20 +123,37 @@ public extension TelegramEngine {
             return _internal_setFeedInterestCategories(account: self.account, ids: ids)
         }
 
-        /// Server-side search over the For you feed (`feed.getForYou` with a query): one page of posts, nil on a
-        /// network error.
-        public func searchForYouPosts(query: String, limit: Int32) -> Signal<[EngineFeedEntry]?, NoError> {
-            return _internal_searchForYouPosts(account: self.account, query: query, limit: limit)
+        /// News' search: over the For you feed on the server (`feed.getForYou` with a query), or over the subscribed
+        /// channels without it (`EngineFeedSource.device`). One page of posts, nil on a network error.
+        public func searchForYouPosts(query: String, limit: Int32, source: EngineFeedSource) -> Signal<[EngineFeedEntry]?, NoError> {
+            switch source {
+            case .server:
+                return _internal_searchForYouPosts(account: self.account, query: query, limit: limit)
+            case .device:
+                return _internal_searchDeviceFeedPosts(account: self.account, query: query, limit: limit)
+            }
         }
 
-        /// `feed.likePost`. Completes when the server answered or the request failed.
-        public func likePost(id: EngineMessage.Id) -> Signal<Never, NoError> {
-            return _internal_voteFeedPost(account: self.account, id: id, like: true)
+        /// `feed.likePost`, or kept on the device without the server's feed (its channel then seeds For you). Completes
+        /// when the server answered or the request failed.
+        public func likePost(id: EngineMessage.Id, source: EngineFeedSource) -> Signal<Never, NoError> {
+            switch source {
+            case .server:
+                return _internal_voteFeedPost(account: self.account, id: id, like: true)
+            case .device:
+                return _internal_recordDeviceFeedVote(account: self.account, id: id, like: true)
+            }
         }
 
-        /// `feed.dislikePost`. Completes when the server answered or the request failed.
-        public func dislikePost(id: EngineMessage.Id) -> Signal<Never, NoError> {
-            return _internal_voteFeedPost(account: self.account, id: id, like: false)
+        /// `feed.dislikePost`, or kept on the device without the server's feed (its channel then leaves For you).
+        /// Completes when the server answered or the request failed.
+        public func dislikePost(id: EngineMessage.Id, source: EngineFeedSource) -> Signal<Never, NoError> {
+            switch source {
+            case .server:
+                return _internal_voteFeedPost(account: self.account, id: id, like: false)
+            case .device:
+                return _internal_recordDeviceFeedVote(account: self.account, id: id, like: false)
+            }
         }
     }
 }

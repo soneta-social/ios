@@ -219,12 +219,25 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
     }
 
+    /// Where both feeds, the search and the votes go (`newsFeedSource`).
+    private let feedSource: EngineFeedSource
+
     init(context: AccountContext, controller: NewsScreen) {
         self.context = context
         self.controller = controller
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        self.forYou = NewsForYouFeedBinding(context: context)
-        self.added = NewsAddedFeedBinding(context: context)
+        // Decided once per screen: the server's feed where `news_feed` offers it, built on the device otherwise.
+        var feedSource = newsFeedSource(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+        #if DEBUG
+        // `TG_NEWS_FEED_SOURCE=device` (`SIMCTL_CHILD_TG_NEWS_FEED_SOURCE=device` for `simctl launch`): the feeds built on
+        // the device, for checking them on an account the server offers its feed to.
+        if ProcessInfo.processInfo.environment["TG_NEWS_FEED_SOURCE"] == "device" {
+            feedSource = .device
+        }
+        #endif
+        self.feedSource = feedSource
+        self.forYou = NewsForYouFeedBinding(context: context, source: feedSource)
+        self.added = NewsAddedFeedBinding(context: context, source: feedSource)
         self.feedEvents = NewsFeedEvents(engine: context.engine)
 
         super.init()
@@ -1713,9 +1726,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         let signal: Signal<Never, NoError>
         switch request.vote {
         case .like:
-            signal = feed.likePost(id: request.messageId)
+            signal = feed.likePost(id: request.messageId, source: self.feedSource)
         case .dislike:
-            signal = feed.dislikePost(id: request.messageId)
+            signal = feed.dislikePost(id: request.messageId, source: self.feedSource)
         }
         // Not tied to the screen: a vote that was cast goes out.
         let _ = (signal
@@ -2522,7 +2535,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.isSearchActive = true
         self.updateFloatingDisplayTop()
 
-        let contentNode = NewsSearchContentNode(context: self.context, presentationData: self.presentationData, itemEnvironment: { [weak self] list in
+        let contentNode = NewsSearchContentNode(context: self.context, source: self.feedSource, presentationData: self.presentationData, itemEnvironment: { [weak self] list in
             return self?.itemEnvironment(list: list)
         })
         contentNode.willBeginDragging = { [weak self] in

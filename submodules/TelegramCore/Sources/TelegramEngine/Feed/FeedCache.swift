@@ -9,6 +9,10 @@ private enum FeedCacheKind: UInt8 {
     case interestCategories = 2
     case readState = 3
     case sponsoredMessages = 4
+    /// The device-built For you (`EngineFeedSource.device`): its list and where it is in its channels.
+    case deviceForYouFeed = 5
+    /// The device-built For you's votes: the channels liked and hidden.
+    case deviceFeedPreferences = 6
 }
 
 private func feedCacheEntryId(_ kind: FeedCacheKind, filterId: Int32? = nil) -> ItemCacheEntryId {
@@ -30,6 +34,14 @@ func feedReadStateEntryId(filterId: Int32) -> ItemCacheEntryId {
 
 func forYouFeedCacheEntryId() -> ItemCacheEntryId {
     return feedCacheEntryId(.forYouFeed)
+}
+
+func deviceForYouFeedCacheEntryId() -> ItemCacheEntryId {
+    return feedCacheEntryId(.deviceForYouFeed)
+}
+
+func deviceFeedPreferencesEntryId() -> ItemCacheEntryId {
+    return feedCacheEntryId(.deviceFeedPreferences)
 }
 
 /// A feed's last ads answer (`FeedSponsoredMessagesContext`): the kind, then the feed.

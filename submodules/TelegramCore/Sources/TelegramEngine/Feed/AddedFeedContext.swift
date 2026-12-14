@@ -76,7 +76,30 @@ private func fetchAddedFeedPage(services: AddedFeedServices, filterId: Int32, of
 #endif
 }
 
-final class AddedFeedContextImpl {
+/// What `AddedFeedContext` drives: the server's feed, or the device-built one (`LocalChannelsFeedContextImpl`).
+protocol AddedFeedContextSource: AnyObject {
+    var stateSignal: Signal<AddedFeedContext.State, NoError> { get }
+    func loadInitial()
+    func loadNewer(force: Bool)
+    func loadOlder()
+    func jumpToNewest(completion: @escaping (Bool) -> Void)
+    func revalidate()
+    func markRead(upTo position: EngineFeedPosition)
+    func markAllRead()
+    /// Ends the hold a source created with its requests held began (News shown at last). Later calls do nothing.
+    func releaseRequests()
+}
+
+/// A source as `QueueLocalObject` holds it (a class, which an existential is not).
+final class AddedFeedSourceBox {
+    let source: AddedFeedContextSource
+
+    init(source: AddedFeedContextSource) {
+        self.source = source
+    }
+}
+
+final class AddedFeedContextImpl: AddedFeedContextSource {
     private let queue: Queue
     private let services: AddedFeedServices
     private let filterId: Int32
@@ -448,19 +471,20 @@ public final class AddedFeedContext {
         /// The read mark the current window opened with (nil after a jump to the newest): the list opens
         /// there, and it stays put while reading.
         public var windowReadMarkPosition: EngineFeedPosition?
-        /// The window stored on the device has been read, with or without posts. Until then the screen shows nothing
-        /// rather than a skeleton, so stored posts appear without an animation.
+        /// The window stored on the device has been read, with or without posts (the device-built feed: its first
+        /// window). Until then the screen shows nothing rather than a skeleton, so stored posts appear without an
+        /// animation.
         public var didLoadSnapshot: Bool
     }
 
     private let queue: Queue = .mainQueue()
-    private let impl: QueueLocalObject<AddedFeedContextImpl>
+    private let impl: QueueLocalObject<AddedFeedSourceBox>
 
     public var state: Signal<State, NoError> {
         return Signal { subscriber in
             let disposable = MetaDisposable()
             self.impl.with { impl in
-                disposable.set(impl.stateSignal.start(next: { value in
+                disposable.set(impl.source.stateSignal.start(next: { value in
                     subscriber.putNext(value)
                 }))
             }
@@ -470,23 +494,28 @@ public final class AddedFeedContext {
 
     /// `requestsHeld`: the context reads what is stored but sends no request until `releaseRequests()` (News loaded
     /// before it is shown); what it is asked for meanwhile runs then, in order.
-    init(account: Account, filterId: Int32, requestsHeld: Bool) {
+    init(account: Account, filterId: Int32, source: EngineFeedSource, requestsHeld: Bool) {
         let queue = self.queue
         self.impl = QueueLocalObject(queue: queue, generate: {
-            return AddedFeedContextImpl(queue: queue, services: AddedFeedServices(account: account), filterId: filterId, requestsHeld: requestsHeld)
+            switch source {
+            case .server:
+                return AddedFeedSourceBox(source: AddedFeedContextImpl(queue: queue, services: AddedFeedServices(account: account), filterId: filterId, requestsHeld: requestsHeld))
+            case .device:
+                return AddedFeedSourceBox(source: LocalChannelsFeedContextImpl(queue: queue, postbox: account.postbox, accountPeerId: account.peerId, requestsHeld: requestsHeld))
+            }
         })
     }
 
     /// `force`: load even when the window is believed to reach the newest post (a pull to refresh).
     public func loadNewer(force: Bool = false) {
         self.impl.with { impl in
-            impl.loadNewer(force: force)
+            impl.source.loadNewer(force: force)
         }
     }
 
     public func loadOlder() {
         self.impl.with { impl in
-            impl.loadOlder()
+            impl.source.loadOlder()
         }
     }
 
@@ -494,39 +523,39 @@ public final class AddedFeedContext {
     /// the page; a request waiting for the network does not complete.
     public func jumpToNewest(completion: @escaping (Bool) -> Void) {
         self.impl.with { impl in
-            impl.jumpToNewest(completion: completion)
+            impl.source.jumpToNewest(completion: completion)
         }
     }
 
     /// On tab appear and app foreground: re-checks the newest post and loads newer posts when at the top.
     public func revalidate() {
         self.impl.with { impl in
-            impl.revalidate()
+            impl.source.revalidate()
         }
     }
 
     public func reload() {
         self.impl.with { impl in
-            impl.loadInitial()
+            impl.source.loadInitial()
         }
     }
 
     public func markRead(upTo position: EngineFeedPosition) {
         self.impl.with { impl in
-            impl.markRead(upTo: position)
+            impl.source.markRead(upTo: position)
         }
     }
 
     public func markAllRead() {
         self.impl.with { impl in
-            impl.markAllRead()
+            impl.source.markAllRead()
         }
     }
 
     /// Ends the hold `requestsHeld` began. Later calls do nothing.
     public func releaseRequests() {
         self.impl.with { impl in
-            impl.releaseRequests()
+            impl.source.releaseRequests()
         }
     }
 }

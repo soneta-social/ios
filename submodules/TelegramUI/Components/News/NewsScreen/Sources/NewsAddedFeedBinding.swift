@@ -32,6 +32,7 @@ final class NewsAddedFeedBinding {
     }
 
     let feed: AddedFeedContext
+    private let source: EngineFeedSource
     /// Added's sponsored posts (`feed.getSponsoredMessages` without `for_you`), placed among the posts.
     private let ads: NewsFeedAdsModel
     /// The ads the last rows showed, by row identity (`NewsAdIdentity`).
@@ -73,9 +74,11 @@ final class NewsAddedFeedBinding {
     /// `windowReplaced` is true when the window was replaced wholesale and the list must be repositioned.
     var updated: ((_ windowReplaced: Bool) -> Void)?
 
-    init(context: AccountContext) {
-        // Held until News is first shown (`releaseRequests()`): loading News sends nothing.
-        self.feed = context.engine.feed.addedFeedContext(filterId: 0, requestsHeld: true)
+    init(context: AccountContext, source: EngineFeedSource) {
+        self.source = source
+        // Held until News is first shown (`releaseRequests()`): loading News sends nothing. Without the server's feed
+        // the page is built on the device from the subscribed channels.
+        self.feed = context.engine.feed.addedFeedContext(filterId: 0, source: source, requestsHeld: true)
         self.ads = NewsFeedAdsModel(engine: context.engine, feed: .added)
         let engine = context.engine
         let state = self.feed.state
@@ -130,7 +133,10 @@ final class NewsAddedFeedBinding {
     /// News is shown for the first time: the feed's held requests go out.
     func releaseRequests() {
         self.feed.releaseRequests()
-        self.ads.releaseRequests()
+        // The feed's ads are the server feed's (`feed.getSponsoredMessages`): held for good without it.
+        if self.source == .server {
+            self.ads.releaseRequests()
+        }
     }
 
     /// A sponsored post reported (or hidden by the report's answer): it leaves the feed for the screen's lifetime.
