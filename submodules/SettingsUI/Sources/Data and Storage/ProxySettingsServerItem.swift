@@ -28,6 +28,8 @@ final class ProxySettingsServerItem: ListViewItem, ItemListItem, ItemListRevealO
     let color: ItemListCheckboxItemColor
     let label: String
     let labelAccent: Bool
+    /// Shown after the address in the secondary colour, as " · <suffix>": "auto" on the proxy Soneta's fallback picked.
+    let titleSuffix: String?
     let editing: ProxySettingsServerItemEditing
     let sectionId: ItemListSectionId
     let action: () -> Void
@@ -39,7 +41,7 @@ final class ProxySettingsServerItem: ListViewItem, ItemListItem, ItemListRevealO
         return self.editing.revealed
     }
     
-    init(theme: PresentationTheme, strings: PresentationStrings, systemStyle: ItemListSystemStyle = .legacy, server: ProxyServerSettings, activity: Bool, active: Bool, color: ItemListCheckboxItemColor, label: String, labelAccent: Bool, editing: ProxySettingsServerItemEditing, sectionId: ItemListSectionId, action: @escaping () -> Void, infoAction: @escaping () -> Void, setServerWithRevealedOptions: @escaping (ProxyServerSettings?, ProxyServerSettings?) -> Void, removeServer: @escaping (ProxyServerSettings) -> Void) {
+    init(theme: PresentationTheme, strings: PresentationStrings, systemStyle: ItemListSystemStyle = .legacy, server: ProxyServerSettings, activity: Bool, active: Bool, color: ItemListCheckboxItemColor, label: String, labelAccent: Bool, titleSuffix: String? = nil, editing: ProxySettingsServerItemEditing, sectionId: ItemListSectionId, action: @escaping () -> Void, infoAction: @escaping () -> Void, setServerWithRevealedOptions: @escaping (ProxyServerSettings?, ProxyServerSettings?) -> Void, removeServer: @escaping (ProxyServerSettings) -> Void) {
         self.theme = theme
         self.strings = strings
         self.systemStyle = systemStyle
@@ -49,6 +51,7 @@ final class ProxySettingsServerItem: ListViewItem, ItemListItem, ItemListRevealO
         self.color = color
         self.label = label
         self.labelAccent = labelAccent
+        self.titleSuffix = titleSuffix
         self.editing = editing
         self.sectionId = sectionId
         self.action = action
@@ -253,6 +256,9 @@ private final class ProxySettingsServerItemNode: ItemListRevealOptionsItemNode {
             titleAttributedString.append(NSAttributedString(string: webProxyAddress ?? urlEncodedStringFromString(item.server.host), font: titleFont, textColor: item.theme.list.itemPrimaryTextColor))
             if webProxyAddress == nil {
                 titleAttributedString.append(NSAttributedString(string: ":\(item.server.port)", font: titleFont, textColor: item.theme.list.itemSecondaryTextColor))
+            }
+            if let titleSuffix = item.titleSuffix {
+                titleAttributedString.append(NSAttributedString(string: " · \(titleSuffix)", font: titleFont, textColor: item.theme.list.itemSecondaryTextColor))
             }
             let statusAttributedString = NSAttributedString(string: item.label, font: statusFont, textColor: item.labelAccent ? item.theme.list.itemAccentColor : item.theme.list.itemSecondaryTextColor)
             

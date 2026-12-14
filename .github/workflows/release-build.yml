@@ -59,6 +59,17 @@ jobs:
           echo "build_number=$(python3 build-system/Make/ReleaseVersion.py build-number)" >> "$GITHUB_OUTPUT"
           echo "upstream=$(python3 build-system/Make/ReleaseVersion.py upstream-version)" >> "$GITHUB_OUTPUT"
 
+      # The copy in the .ipa is what a first launch falls back to when Telegram is blocked and the list cannot be
+      # downloaded either (submodules/ProxyFallback); the committed one is kept if the branch cannot be read.
+      - name: Bundle the current proxy list
+        run: |
+          url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/proxy-list/proxies.txt"
+          if curl -fsSL -m 60 "$url" -o "$RUNNER_TEMP/proxies.txt" && grep -q '^tg://proxy?' "$RUNNER_TEMP/proxies.txt"; then
+            cp "$RUNNER_TEMP/proxies.txt" submodules/ProxyFallback/Resources/soneta_proxies.txt
+          else
+            echo "::warning::Could not read the proxy-list branch; bundling the committed proxy list."
+          fi
+
       - name: Build
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}

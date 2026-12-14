@@ -30,6 +30,10 @@ The build checks the tag against versions.json, builds `release_arm64` and publi
 "Soneta X.Y.Z (build)" with `Soneta-X.Y.Z-<build>.ipa`, `Soneta-X.Y.Z-<build>-dSYMs.zip` and notes listing
 Soneta's own commits since the previous tag (upstream's are left out).
 
+Before building it bundles the current list of public proxies (the automatic proxy, `submodules/ProxyFallback`) from
+the `proxy-list` branch, which `.github/workflows/proxy-list.yml` refreshes hourly; if the branch cannot be read, the
+committed copy is bundled.
+
 ## Telegram API keys
 
 Soneta has its own `api_id` and `api_hash` (my.telegram.org/apps). They are not in this public repository:

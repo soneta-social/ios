@@ -1,0 +1,50 @@
+name: Proxy list
+
+# Refreshes the public MTProto proxies the app falls back to when Telegram is unreachable
+# (submodules/ProxyFallback). The list lives alone on the proxy-list branch, as a single commit that
+# each run replaces; the app reads it from raw.githubusercontent.com and from jsDelivr, and from Soneta
+# for Android's branch of the same name (the same script) when this one cannot be read.
+#
+# GitHub's own runner, on a schedule: never the self-hosted release runner, never for pull requests.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: proxy-list
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/proxy-list
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Collect the proxies
+        run: python3 -I scripts/proxy-list/collect.py "$RUNNER_TEMP/proxies.txt"
+      - name: Publish them on the proxy-list branch
+        run: |
+          cd "$RUNNER_TEMP"
+          git init -q -b proxy-list publish
+          cp proxies.txt publish/
+          cd publish
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add proxies.txt
+          git commit -q -m "Update the proxy list"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" proxy-list
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Drop jsDelivr's cached copy
+        continue-on-error: true
+        run: curl -fsS -m 30 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@proxy-list/proxies.txt"

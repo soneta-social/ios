@@ -331,6 +331,9 @@ public struct ChatListNodeState: Equatable {
     public var selectedPeerMap: [EnginePeer.Id: EnginePeer]
     public var selectedThreadIds: Set<Int64>
     public var archiveStoryState: StoryState?
+    /// The sponsor channel of the proxy in use is not shown: the proxy is the one Soneta's fallback picked, not the
+    /// user (`automaticProxyIsInUse`).
+    public var hidesProxySponsor: Bool = false
     
     public init(
         presentationData: ChatListPresentationData,
@@ -405,6 +408,9 @@ public struct ChatListNodeState: Equatable {
             return false
         }
         if lhs.archiveStoryState != rhs.archiveStoryState {
+            return false
+        }
+        if lhs.hidesProxySponsor != rhs.hidesProxySponsor {
             return false
         }
         return true
@@ -1550,6 +1556,7 @@ public final class ChatListNode: ListViewImpl {
     public private(set) var isUnreadOnly: Bool = false
     private let chatListDisposable = MetaDisposable()
     private var activityStatusesDisposable: Disposable?
+    private var automaticProxyDisposable: Disposable?
     
     private let scrollToTopOptionPromise = Promise<ChatListGlobalScrollOption>(.none)
     public var scrollToTopOption: Signal<ChatListGlobalScrollOption, NoError> {
@@ -3079,6 +3086,17 @@ public final class ChatListNode: ListViewImpl {
         }
         self.setChatListLocation(initialLocation)
         
+        if case .chatList = mode {
+            self.automaticProxyDisposable = (automaticProxyIsInUse(accountManager: context.sharedContext.accountManager)
+            |> deliverOnMainQueue).startStrict(next: { [weak self] inUse in
+                self?.updateState { state in
+                    var state = state
+                    state.hidesProxySponsor = inUse
+                    return state
+                }
+            })
+        }
+        
         let engine = context.engine
         let previousPeerCache = Atomic<[EnginePeer.Id: EnginePeer]>(value: [:])
         let previousActivities = Atomic<ChatListNodePeerInputActivities?>(value: nil)
@@ -3518,6 +3536,7 @@ public final class ChatListNode: ListViewImpl {
         self.context.account.viewTracker.endMessageCounterContext(context: self.messageCounterContext)
         self.chatListDisposable.dispose()
         self.activityStatusesDisposable?.dispose()
+        self.automaticProxyDisposable?.dispose()
         self.updatedFilterDisposable.dispose()
         self.pollFilterUpdatesDisposable?.dispose()
         self.chatFilterUpdatesDisposable?.dispose()

@@ -63,6 +63,8 @@ swift_library(
         "//submodules/ShareController:ShareController",
         "//submodules/StickerPackPreviewUI:StickerPackPreviewUI",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
+        "//submodules/ProxyFallback:ProxyFallback",
+        "//submodules/ProxyFallback:ProxyFallbackCore",
         "//submodules/TelegramStringFormatting:TelegramStringFormatting",
         "//submodules/TelegramNotices:TelegramNotices",
         "//submodules/TelegramCallsUI:TelegramCallsUI",

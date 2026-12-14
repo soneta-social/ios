@@ -405,6 +405,8 @@ swift_library(
         "//submodules/TelegramUI:TelegramUIResources",
         "//submodules/TelegramUI:TelegramUIAssets",
         "//submodules/TelegramUI/Components/Calls/CallScreen:Assets",
+        # The proxy list a first launch falls back to (submodules/ProxyFallback).
+        "//submodules/ProxyFallback:ProxyFallbackResources",
         ":GeneratedPresentationStrings/Resources/PresentationStrings.data",
     ],
     deps = [

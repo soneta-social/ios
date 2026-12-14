@@ -132,3 +132,29 @@ public final class ProxyServersStatuses {
         }
     }
 }
+
+/// Whether the network's datacenter answers without a proxy: a req_pq_multi over MtProtoKit's TCP on a connection of its
+/// own, to each of the datacenter's addresses, and a matching res_pq from any of them within `timeout` seconds. The
+/// network's own connection, and the proxy it goes through, are left alone. Soneta's proxy fallback asks it before it
+/// gives up a proxy it switched on (`ProxyFallbackController`). Sends nothing else; needs no auth key.
+public func probeDatacenterWithoutProxy(network: Network, timeout: Double) -> Signal<Bool, NoError> {
+    let context = network.context
+    let datacenterId = network.datacenterId
+    return Signal<Bool, NoError> { subscriber in
+        let disposable = MTProxyConnectivity.pingProxy(with: context, datacenterId: datacenterId, settings: nil).start(next: { next in
+            if let status = next as? MTProxyConnectivityStatus {
+                subscriber.putNext(status.reachable)
+                subscriber.putCompletion()
+            }
+        }, error: { _ in
+            subscriber.putNext(false)
+            subscriber.putCompletion()
+        }, completed: {
+        })
+        return ActionDisposable {
+            disposable?.dispose()
+        }
+    }
+    |> take(1)
+    |> SwiftSignalKit.timeout(timeout, queue: Queue.concurrentDefaultQueue(), alternate: .single(false))
+}
