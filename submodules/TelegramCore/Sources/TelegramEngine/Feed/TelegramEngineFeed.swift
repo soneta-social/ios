@@ -119,6 +119,16 @@ public extension TelegramEngine {
             return _internal_refreshFeedInterestCategories(account: self.account)
         }
 
+        /// The News tuning panel's last applied mix, nil before the first.
+        public func feedMix() -> Signal<EngineFeedMix?, NoError> {
+            return _internal_feedMix(account: self.account)
+        }
+
+        /// Stores the tuning panel's mix; a live device-built For you also needs `ForYouFeedContext.mixChanged()`.
+        public func setFeedMix(_ mix: EngineFeedMix) -> Signal<Never, NoError> {
+            return _internal_setFeedMix(account: self.account, mix: mix)
+        }
+
         public func setInterestCategories(ids: [Int32]) -> Signal<Never, NoError> {
             return _internal_setFeedInterestCategories(account: self.account, ids: ids)
         }

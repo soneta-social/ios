@@ -29,6 +29,8 @@ import Pasteboard
 import TranslateUI
 import Speak
 import WallpaperBackgroundNode
+import ContextUI
+import SpaceWarpView
 
 /// What a post row's context menu offers (the design of 2026-11-27): For you's votes and Share, over a preview of
 /// the post.
@@ -197,6 +199,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     var requestActivateSearch: (() -> Void)?
     /// The query the search being opened starts with (`openSearch(query:)`), for `activateSearch` only.
     private var pendingSearchQuery: String?
+    /// Whether the feed's scroll has folded the tab bar to its circle (iOS 26's minimize on scroll down).
+    private var tabBarMinimize = NewsTabBarMinimize()
     var requestDeactivateSearch: (() -> Void)?
     /// A post row's context menu, lifting the row's content out of the list.
     var openPostMenu: ((NewsFeedPostComponent.View, ContextGesture, NewsPostMenu) -> Void)?
@@ -262,6 +266,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         self.headerView.toggleDisplayMode = { [weak self] in
             self?.toggleDisplayMode()
+        }
+        self.headerView.openTuning = { [weak self] view in
+            self?.openTuningPanel(sourceView: view)
         }
         // VoiceOver's actions on the switch: the tab bar item's menu, with no menu to close first.
         self.headerView.reloadFeed = { [weak self] in
@@ -887,6 +894,157 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         )
     }
 
+    // MARK: The tuning panel (FeedPrototype's sparkles button)
+
+    /// The rows the panel shows: the server's interest categories when the server gives the feed (it takes them only on
+    /// or off), otherwise what the device-built feed ranks by (`DeviceForYouRanking`).
+    private func tuningRows() -> [NewsFeedTuningRow] {
+        switch self.feedSource {
+        case .server:
+            return (self.forYou.interestCategories?.categories ?? []).map { category in
+                return NewsFeedTuningRow(key: EngineFeedMix.topic(category.id), title: category.title, icon: category.emoji.map { .emoji($0) } ?? .symbol("number"))
+            }
+        case .device:
+            return [
+                NewsFeedTuningRow(key: EngineFeedMix.fresh, title: "Fresh", icon: .symbol("clock.fill")),
+                NewsFeedTuningRow(key: EngineFeedMix.popular, title: "Popular", icon: .symbol("flame.fill")),
+                NewsFeedTuningRow(key: EngineFeedMix.newChannels, title: "New channels", icon: .symbol("safari.fill"))
+            ]
+        }
+    }
+
+    /// The panel's starting shares: the last applied mix, else the server's selected topics evenly (or every topic
+    /// evenly), else even.
+    private func tuningShares(rows: [NewsFeedTuningRow], mix: EngineFeedMix?) -> [Double] {
+        if let mix, rows.contains(where: { mix.shares[$0.key] != nil }) {
+            let shares = rows.map { mix.share($0.key) }
+            let total = shares.reduce(0.0, +)
+            if total > 0.0 {
+                return shares.map { $0 / total }
+            }
+        }
+        if case .server = self.feedSource, let selected = self.forYou.interestCategories?.selectedIds, !selected.isEmpty {
+            let selectedKeys = Set(selected.map(EngineFeedMix.topic))
+            let count = Double(rows.filter { selectedKeys.contains($0.key) }.count)
+            if count > 0.0 {
+                return rows.map { selectedKeys.contains($0.key) ? 1.0 / count : 0.0 }
+            }
+        }
+        return newsMixEvenShares(count: rows.count)
+    }
+
+    private func openTuningPanel(sourceView: UIView) {
+        guard self.controller != nil else {
+            return
+        }
+        self.releaseRequestsIfNeeded()
+        let _ = (self.context.engine.feed.feedMix()
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self, weak sourceView] mix in
+            guard let self, let sourceView, let controller = self.controller else {
+                return
+            }
+            let rows = self.tuningRows()
+            let shares = self.tuningShares(rows: rows, mix: mix)
+            let subtitle: String
+            switch self.feedSource {
+            case .server:
+                subtitle = "Telegram's feed takes a topic on or off: any share turns it on."
+            case .device:
+                subtitle = "What For you picks from the recommended channels."
+            }
+            var contextController: ContextController?
+            let actions = NewsFeedTuningActions(apply: { [weak self] shares in
+                guard let self else {
+                    return .complete()
+                }
+                return self.applyTuning(rows: rows, shares: shares)
+            }, ripple: { [weak self] origin in
+                self?.playTuningRipple(from: origin)
+            }, close: {
+                contextController?.dismiss(completion: nil)
+            })
+            let reduceMotion = self.presentationData.reduceMotion || UIAccessibility.isReduceMotionEnabled
+            let content = NewsFeedTuningContent(title: "Tune Your Feed", subtitle: subtitle, rows: rows, shares: shares, reduceMotion: reduceMotion, actions: actions)
+            let menu = makeContextController(presentationData: self.presentationData, source: .reference(NewsTuneReferenceContentSource(controller: controller, sourceView: sourceView)), items: .single(ContextController.Items(content: .custom(content))), recognizer: nil, gesture: nil)
+            contextController = menu
+            self.context.sharedContext.mainWindow?.presentInGlobalOverlay(menu)
+        })
+    }
+
+    /// Apply: the mix is stored, the server's topics set (or the device feed's list rebuilt) and For you reloads from its
+    /// top, under the panel's analysis. The work starts here, whoever listens: the returned signal only says when the
+    /// feed has reloaded (the panel's checkmark waits for it), and dropping it cancels nothing.
+    private func applyTuning(rows: [NewsFeedTuningRow], shares: [Double]) -> Signal<Never, NoError> {
+        var mixShares: [String: Double] = [:]
+        for (row, share) in zip(rows, shares) {
+            mixShares[row.key] = share
+        }
+        let feed = self.forYou.feed
+        let source = self.feedSource
+        let isDone = ValuePromise<Bool>(false, ignoreRepeated: true)
+        let _ = (self.context.engine.feed.setFeedMix(EngineFeedMix(shares: mixShares))
+        |> deliverOnMainQueue).start(completed: { [weak self] in
+            guard let self else {
+                isDone.set(true)
+                return
+            }
+            switch source {
+            case .server:
+                let ids = self.forYou.interestCategories?.categories.map(\.id) ?? []
+                self.forYou.applyInterests(newsMixSelectedTopics(ids: ids, shares: shares), completion: {
+                    isDone.set(true)
+                })
+            case .device:
+                feed.mixChanged()
+                self.forYou.reloadFeed(completion: {
+                    isDone.set(true)
+                })
+            }
+        })
+        if self.selectedSegment != 0 {
+            self.selectSegment(0)
+        }
+        self.activeList.scroll(toIndex: 0, pointOffset: 0.0, transition: .immediate)
+        return isDone.get()
+        |> filter { $0 }
+        |> take(1)
+        |> ignoreValues
+    }
+
+    /// The panel's checkmark sends a shockwave over the screen (Telegram's `SpaceWarpNodeImpl`, as when stars land on a
+    /// post): the reloaded feed ripples under the panel.
+    private func playTuningRipple(from sourceView: UIView) {
+        guard !self.presentationData.reduceMotion, !UIAccessibility.isReduceMotionEnabled, let window = self.view.window else {
+            return
+        }
+        let origin = sourceView.convert(CGPoint(x: sourceView.bounds.midX, y: sourceView.bounds.midY), to: window)
+        let cornerRadius = self.validLayout?.layout.deviceMetrics.screenCornerRadius ?? 0.0
+        // The warp bends a still picture of the window (the node bends its content node and is black where that is
+        // empty), which fades as the wave ends.
+        guard let snapshot = window.snapshotView(afterScreenUpdates: false) else {
+            return
+        }
+        let warp = SpaceWarpNodeImpl()
+        warp.isUserInteractionEnabled = false
+        warp.frame = window.bounds
+        snapshot.frame = window.bounds
+        warp.contentNode.view.addSubview(snapshot)
+        window.addSubview(warp.view)
+        warp.update(size: window.bounds.size, cornerRadius: cornerRadius, transition: .immediate)
+        warp.triggerRipple(at: origin)
+        Queue.mainQueue().after(1.1, { [weak warp] in
+            guard let warp else {
+                return
+            }
+            UIView.animate(withDuration: 0.25, animations: {
+                warp.view.alpha = 0.0
+            }, completion: { _ in
+                warp.view.removeFromSuperview()
+            })
+        })
+    }
+
     /// A hashtag or cashtag tapped in a post: News search with the tag as its query, without the keyboard (a cashtag's
     /// results start with its market card, `NewsMarketCard`). With the search open, the query is replaced.
     func openSearch(query: String) {
@@ -1177,6 +1335,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     func didAppear() {
+        // The tab bar comes back whole when another tab was shown.
+        self.tabBarMinimize.reset()
         self.releaseRequestsIfNeeded()
         self.isScreenVisible = true
         self.refreshController.isScreenVisible = true
@@ -1231,6 +1391,22 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
     }
 
+    /// The feed scrolled: the tab bar folds on the way down and unfolds on the way up (`NewsTabBarMinimize`).
+    private func updateTabBarMinimized(position: CGFloat, isNearTop: Bool) {
+        let wasMinimized = self.tabBarMinimize.isMinimized
+        let isMinimized = self.tabBarMinimize.update(position: position, isNearTop: isNearTop)
+        if wasMinimized != isMinimized {
+            self.setTabBarMinimized(isMinimized)
+        }
+    }
+
+    private func setTabBarMinimized(_ value: Bool) {
+        guard let tabBarController = self.controller?.parent as? TabBarController else {
+            return
+        }
+        tabBarController.updateIsTabBarMinimized(value, transition: .animated(duration: 0.4, curve: .spring))
+    }
+
     private func selectSegment(_ index: Int) {
         let displayed = self.tappedSegment ?? self.selectedSegment
         guard index != displayed else {
@@ -1244,6 +1420,11 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             return
         }
         self.refreshController.detach()
+        // The other page starts with the whole bar.
+        if self.tabBarMinimize.isMinimized {
+            self.tabBarMinimize.reset()
+            self.setTabBarMinimized(false)
+        }
         // Feed2 FeedStore.swift:799-815: the shutter fades in, the pages swap while it is opaque, and it fades out.
         let token = self.tabSwitchGeneration.begin()
         self.tappedSegment = index
@@ -1777,6 +1958,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             guard self.activeList === list else {
                 return
             }
+            if !self.isSearchActive {
+                let isNearTop = offset.knownValue.map { $0 <= NewsTabBarMinimize.topZone } ?? false
+                self.updateTabBarMinimized(position: list.scrollTravel(), isNearTop: isNearTop)
+            }
             // A pass during a recorded flight (a load, a live post) leaves the header to the recording.
             guard newsHeaderAppliesOffsetReport(isFlightRecorded: self.headerBake?.isBaked ?? false) else {
                 return
@@ -1904,9 +2089,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         let environment = self.itemEnvironment(list: self.forYouList)
         let forYouRows = self.forYou.items(environment: environment)
-        self.forYouList.setShowsSkeleton(forYouRows.isLoading, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout)
+        self.forYouList.setShowsSkeleton(forYouRows.isLoading, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout, bubbles: self.bubbleSkeletonParameters())
         self.forYouHasPosts = forYouRows.hasPosts
-        self.forYouList.update(size: layout.size, insets: self.listInsets, items: forYouRows.items, scrollTo: nil, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: transition)
+        self.forYouList.update(size: layout.size, insets: self.feedListInsets, items: forYouRows.items, scrollTo: nil, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: transition)
         self.recheckForYouEdgeIfGrown(count: forYouRows.items.count)
         self.trackForYouNewPosts()
         self.updateForYouPill(transition: .immediate)
@@ -1914,6 +2099,27 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         // a batch landing above could move it off the screen.
         self.reportAdViews()
         self.updateReady()
+    }
+
+    /// The feeds' insets. In Bubbles the first post stands `NewsBubblePostMetrics.topSpacing` under the search, as a
+    /// chat's first message under its top (a bubble row has no top padding of its own: its spacing is under it). An
+    /// inset, not a row's padding, so the rows above any first post (the interests block, a sponsored post) need none;
+    /// a mode switch moves the first row with the inset's edge (CoreList's `compensatesInsetChange`). `listInsets` stays
+    /// the header's (`headerBottom`).
+    private var feedListInsets: UIEdgeInsets {
+        var insets = self.listInsets
+        if self.displayMode == .bubbles {
+            insets.top += NewsBubblePostMetrics.topSpacing
+        }
+        return insets
+    }
+
+    /// In Bubbles a loading list shows a channel's loading bubbles on the wallpaper (the rows' skeleton would hide it).
+    private func bubbleSkeletonParameters() -> NewsBubbleSkeletonParameters? {
+        guard self.displayMode == .bubbles, let wallpaperNode = self.wallpaperNode else {
+            return nil
+        }
+        return NewsBubbleSkeletonParameters(context: self.context, presentationData: self.presentationData, wallpaperNode: wallpaperNode)
     }
 
     /// After a list pass: the rows the page starts with are in the list, not only known.
@@ -1943,7 +2149,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         var scrollTo: CoreListScrollTarget?
         // The newest posts fade and rise in as after a reload; the posts the feed had come back without.
         let jump = self.added.jump
-        self.addedList.setShowsSkeleton(self.addedRows.isLoading, revealCascades: jump != .localTop, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout)
+        self.addedList.setShowsSkeleton(self.addedRows.isLoading, revealCascades: jump != .localTop, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout, bubbles: self.bubbleSkeletonParameters())
         if jump == .localTop {
             // At their top, under the skeleton fading out.
             scrollTo = CoreListScrollTarget(index: 0, pointOffset: 0.0)
@@ -1974,7 +2180,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             // The header unfolds with the slide.
             listTransition = NewsScreenNode.addedJumpCoreListTransition
         }
-        self.addedList.update(size: layout.size, insets: self.listInsets, items: self.addedRows.items, scrollTo: scrollTo, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: listTransition)
+        self.addedList.update(size: layout.size, insets: self.feedListInsets, items: self.addedRows.items, scrollTo: scrollTo, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: listTransition)
         if jump == .loading {
             self.appliedAddedJump = jump
         } else {
@@ -2602,4 +2808,21 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 struct NewsListAnalytics {
     let surface: EngineFeedSurface
     let recommendation: (EngineMessage.Id) -> EngineFeedRecommendation?
+}
+
+/// The tuning panel grows out of the sparkles button.
+private final class NewsTuneReferenceContentSource: ContextReferenceContentSource {
+    let keepInPlace: Bool = true
+
+    private let controller: ViewController
+    private let sourceView: UIView
+
+    init(controller: ViewController, sourceView: UIView) {
+        self.controller = controller
+        self.sourceView = sourceView
+    }
+
+    func transitionInfo() -> ContextControllerReferenceViewInfo? {
+        return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds, actionsPosition: .bottom)
+    }
 }

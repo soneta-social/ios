@@ -29,7 +29,15 @@ public protocol TabBarController: ViewController {
     
     func updateIsTabBarEnabled(_ value: Bool, transition: ContainedViewLayoutTransition)
     func updateIsTabBarHidden(_ value: Bool, transition: ContainedViewLayoutTransition)
+    /// The horizontal bar folds to a circle with the selected tab (iOS 26's minimize on scroll), or unfolds. A tap on the
+    /// circle unfolds it; selecting another tab unfolds it too.
+    func updateIsTabBarMinimized(_ value: Bool, transition: ContainedViewLayoutTransition)
     func updateLayout(transition: ContainedViewLayoutTransition)
     
     func updateControllerLayout(controller: ViewController)
+}
+
+public extension TabBarController {
+    func updateIsTabBarMinimized(_ value: Bool, transition: ContainedViewLayoutTransition) {
+    }
 }
