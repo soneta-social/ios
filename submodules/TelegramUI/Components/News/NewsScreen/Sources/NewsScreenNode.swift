@@ -195,6 +195,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private var flightTriedWithFirstRow = false
 
     var requestActivateSearch: (() -> Void)?
+    /// The query the search being opened starts with (`openSearch(query:)`), for `activateSearch` only.
+    private var pendingSearchQuery: String?
     var requestDeactivateSearch: (() -> Void)?
     /// A post row's context menu, lifting the row's content out of the list.
     var openPostMenu: ((NewsFeedPostComponent.View, ContextGesture, NewsPostMenu) -> Void)?
@@ -878,8 +880,23 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             },
             openStarsReaction: { [weak self] message in
                 self?.openSendStarsScreen(message: message)
+            },
+            openHashtag: { [weak self] tag in
+                self?.openSearch(query: tag)
             }
         )
+    }
+
+    /// A hashtag or cashtag tapped in a post: News search with the tag as its query, without the keyboard (a cashtag's
+    /// results start with its market card, `NewsMarketCard`). With the search open, the query is replaced.
+    func openSearch(query: String) {
+        if let searchContentNode = self.searchContentNode {
+            searchContentNode.setQuery?(nil, [], query)
+            return
+        }
+        self.pendingSearchQuery = query
+        self.requestActivateSearch?()
+        self.pendingSearchQuery = nil
     }
 
     /// A post by its id (a reply header's target): opened in its chat once the chat's peer is known.
@@ -2527,6 +2544,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         guard let (layout, navigationBarHeight) = self.validLayout, self.searchDisplayController == nil else {
             return
         }
+        let initialQuery = self.pendingSearchQuery
         self.refreshController.detach()
         self.closeSwipedRows(animated: false)
         // The search holds the header: a recording ends (before, while its pass still applies the header where the list
@@ -2557,7 +2575,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             } else {
                 self.insertSubnode(subnode, aboveSubnode: self.listsContainerNode)
             }
-        }, placeholder: placeholderNode)
+        }, placeholder: placeholderNode, focus: initialQuery == nil)
+        if let initialQuery {
+            contentNode.setQuery?(nil, [], initialQuery)
+        }
         self.updatePill(transition: .immediate)
         self.updateForYouPill(transition: .immediate)
     }

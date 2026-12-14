@@ -36,6 +36,8 @@ swift_library(
         "//submodules/TelegramUI/Components/MotionBake:MotionBake",
         "//submodules/TelegramUI/Components/News/NewsFeedSupport",
         "//submodules/TelegramUI/Components/News/NewsFeedComponents",
+        "//submodules/TelegramUI/Components/News/NewsPriceChart",
+        "//submodules/TelegramUI/Components/SegmentControlComponent",
         "//submodules/UndoUI",
         "//submodules/ReactionSelectionNode",
         "//submodules/TelegramUI/Components/Chat/TopMessageReactions",
