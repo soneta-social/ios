@@ -153,8 +153,8 @@ final class AuthorizedApplicationContext {
     
     private var showCallsTab: Bool
     private var showCallsTabDisposable: Disposable?
-    private var showNewsTab: Bool
-    private var showNewsTabDisposable: Disposable?
+    private var newsSource: EngineFeedSource
+    private var newsSourceDisposable: Disposable?
     private var enablePostboxTransactionsDiposable: Disposable?
     
     init(sharedApplicationContext: SharedApplicationContext, mainWindow: Window1, context: AccountContextImpl, accountManager: AccountManager<TelegramAccountManagerTypes>, showCallsTab: Bool, reinitializedNotificationSettings: @escaping () -> Void) {
@@ -169,9 +169,7 @@ final class AuthorizedApplicationContext {
         self.context = context
 
         self.showCallsTab = showCallsTab
-        // `context.isPremium` is the stored account peer's from the context's creation (`AccountInitialData.premium`), so
-        // under `news_feed = premium` a Premium account's tab bar is built with News, not given it once the peer is read.
-        self.showNewsTab = isNewsTabEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+        self.newsSource = newsFeedSource(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
         // Before the root controller: its chat list comes from the factory, which follows this decision.
         let _ = context.sharedContextImpl.latchChatListV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
         // Before the root controller too: its Settings tab follows this decision.
@@ -258,7 +256,7 @@ final class AuthorizedApplicationContext {
         }
         
         if self.rootController.rootTabController == nil {
-            self.rootController.addRootControllers(showCallsTab: self.showCallsTab, showNewsTab: self.showNewsTab)
+            self.rootController.addRootControllers(showCallsTab: self.showCallsTab, newsSource: self.newsSource)
         }
         if let tabsController = self.rootController.viewControllers.first as? TabBarController, !tabsController.controllers.isEmpty, tabsController.selectedIndex >= 0 {
             let controller = tabsController.controllers[tabsController.selectedIndex]
@@ -823,28 +821,28 @@ final class AuthorizedApplicationContext {
             if let strongSelf = self {
                 if strongSelf.showCallsTab != value {
                     strongSelf.showCallsTab = value
-                    strongSelf.rootController.updateRootControllers(showCallsTab: value, showNewsTab: strongSelf.showNewsTab)
+                    strongSelf.rootController.updateRootControllers(showCallsTab: value, newsSource: strongSelf.newsSource)
                 }
             }
         })
 
-        // `news_feed = premium` follows the account's Premium status too: the tab comes and goes with a subscription.
+        // News stays visible when Premium expires. Replace its feeds only when the source changes.
         let isPremiumSignal = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
         |> map { peer -> Bool in
             return peer?.isPremium ?? false
         }
         |> distinctUntilChanged
-        self.showNewsTabDisposable = (combineLatest(context.appConfiguration, isPremiumSignal)
-        |> map { appConfiguration, isPremium -> Bool in
-            return isNewsTabEnabled(appConfiguration: appConfiguration, isPremium: isPremium)
+        self.newsSourceDisposable = (combineLatest(context.appConfiguration, isPremiumSignal)
+        |> map { appConfiguration, isPremium -> EngineFeedSource in
+            return newsFeedSource(appConfiguration: appConfiguration, isPremium: isPremium)
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] value in
-            guard let self, self.showNewsTab != value else {
+            guard let self, self.newsSource != value else {
                 return
             }
-            self.showNewsTab = value
-            self.rootController.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: value)
+            self.newsSource = value
+            self.rootController.updateRootControllers(showCallsTab: self.showCallsTab, newsSource: value)
         })
         
         self.rootController.setForceInCallStatusBar((self.context.sharedContext as! SharedAccountContextImpl).currentCallStatusBarNode)
@@ -858,7 +856,7 @@ final class AuthorizedApplicationContext {
     
     deinit {
         self.context.account.postbox.clearCaches()
-        self.showNewsTabDisposable?.dispose()
+        self.newsSourceDisposable?.dispose()
         self.context.account.shouldKeepOnlinePresence.set(.single(false))
         self.context.account.shouldBeServiceTaskMaster.set(.single(.never))
         self.loggedOutDisposable.dispose()

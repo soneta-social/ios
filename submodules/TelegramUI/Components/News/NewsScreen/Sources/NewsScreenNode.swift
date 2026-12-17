@@ -107,7 +107,8 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private let forYouPill = ComponentView<Empty>()
     private let edgeEffectView = EdgeEffectView()
 
-    private let forYou: NewsForYouFeedBinding
+    private let forYou: NewsForYouFeedBinding?
+    private let previewTopics = MetaDisposable()
     private let added: NewsAddedFeedBinding
     private var addedRows = NewsAddedFeedBinding.Rows(items: [], positions: [:], firstUnreadItemIndex: nil)
     /// The pull-to-refresh drop (spec): its model, ticked while anything moves.
@@ -125,7 +126,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// For you's refresh was running at its last update: a load-more waits for it (`ForYouFeedContext`).
     private var forYouWasRefreshing = false
 
-    private var selectedSegment = 0
+    private var selectedSegment: Int
     /// The tab a tap selected while its shutter runs: the tabs show it at once, the pages swap under the shutter.
     private var tappedSegment: Int?
     private let tabSwitchGeneration = NewsGeneration()
@@ -232,8 +233,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.context = context
         self.controller = controller
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        // Decided once per screen: the server's feed where `news_feed` offers it, built on the device otherwise.
-        var feedSource = newsFeedSource(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+        var feedSource = controller.feedSource
         #if DEBUG
         // `TG_NEWS_FEED_SOURCE=device` (`SIMCTL_CHILD_TG_NEWS_FEED_SOURCE=device` for `simctl launch`): the feeds built on
         // the device, for checking them on an account the server offers its feed to.
@@ -242,11 +242,14 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
         #endif
         self.feedSource = feedSource
-        self.forYou = NewsForYouFeedBinding(context: context, source: feedSource)
+        let tabs = NewsFeedTabs(source: feedSource)
+        self.forYou = tabs.forYouLocked ? nil : NewsForYouFeedBinding(context: context)
+        self.selectedSegment = tabs.initialSegment
         self.added = NewsAddedFeedBinding(context: context, source: feedSource)
         self.feedEvents = NewsFeedEvents(engine: context.engine)
 
         super.init()
+        self.headerView.segmentNode.forYouLocked = tabs.forYouLocked
 
         self.backgroundColor = self.presentationData.theme.list.plainBackgroundColor
 
@@ -286,7 +289,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
         self.forYouList.onEdgeReached = { [weak self] edge in
             if edge == .bottom {
-                self?.forYou.feed.loadMore()
+                self?.forYou?.feed.loadMore()
             }
         }
         self.forYouList.onWillBeginDragging = { [weak self] in
@@ -320,7 +323,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.refreshController.onBegin = { [weak self] page in
             if page == 0 {
                 // A pull begins at the top: nothing is left above for the pill.
-                self?.forYou.beginPullRefresh()
+                self?.forYou?.beginPullRefresh()
                 self?.updateForYouPill(transition: .immediate)
             } else {
                 self?.added.beginPullRefresh()
@@ -351,14 +354,14 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.refreshController.onInsertRows = { [weak self] page, slides in
             self?.revealPullRefresh(page: page, slides: slides)
         }
-        self.forYou.onPullRefreshEnded = { [weak self] outcome in
+        self.forYou?.onPullRefreshEnded = { [weak self] outcome in
             self?.refreshController.fetchEnded(outcome)
         }
         self.added.onPullRefreshEnded = { [weak self] outcome in
             self?.refreshController.fetchEnded(outcome)
         }
 
-        self.forYou.updated = { [weak self] insertsAbove in
+        self.forYou?.updated = { [weak self] insertsAbove in
             guard let self else {
                 return
             }
@@ -367,7 +370,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self.updateForYouList(transition: .immediate, anchorMode: insertsAbove ? .preserveVisibleContent : .automatic)
             // The feed drops a load-more while it refreshes, and an open's refresh runs while the list is read: a bottom
             // edge reached meanwhile is asked again once it ends (a held batch adds no rows, so nothing else would).
-            let isRefreshing = self.forYou.state?.isRefreshing ?? false
+            let isRefreshing = self.forYou?.state?.isRefreshing ?? false
             if self.forYouWasRefreshing && !isRefreshing {
                 self.recheckForYouBottomEdge()
             }
@@ -387,7 +390,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self?.updateForYouList(transition: rowsChanged ? NewsFeedListView.feedbackRowsTransition : .immediate, animatesInsertions: !rowsChanged)
         }
         self.forYouFeedback.currentPosts = { [weak self] in
-            return self?.forYou.feedbackPosts ?? []
+            return self?.forYou?.feedbackPosts ?? []
         }
         self.forYouFeedback.visiblePosts = { [weak self] in
             return self?.forYouList.visibleItemIdentities ?? []
@@ -416,7 +419,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 // Only while News is on screen; didAppear revalidates when the user comes back to it.
                 if self.isScreenVisible {
                     self.added.feed.revalidate()
-                    self.forYou.refreshOnOpen()
+                    self.forYou?.refreshOnOpen()
                     self.feedEvents.uncover()
                 }
             }
@@ -463,6 +466,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     deinit {
+        self.previewTopics.dispose()
         self.foregroundDisposable?.dispose()
         self.settingsDisposable?.dispose()
         self.accountPeerDisposable?.dispose()
@@ -911,21 +915,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
 
     // MARK: The tuning panel (FeedPrototype's sparkles button)
 
-    /// The rows the panel shows: the server's interest categories when the server gives the feed (it takes them only on
-    /// or off), otherwise what the device-built feed ranks by (`DeviceForYouRanking`).
-    private func tuningRows() -> [NewsFeedTuningRow] {
-        switch self.feedSource {
-        case .server:
-            return (self.forYou.interestCategories?.categories ?? []).map { category in
-                return NewsFeedTuningRow(key: EngineFeedMix.topic(category.id), title: category.title, icon: category.emoji.map { .emoji($0) } ?? .symbol("number"))
-            }
-        case .device:
-            return [
-                NewsFeedTuningRow(key: EngineFeedMix.fresh, title: "Fresh", icon: .symbol("clock.fill")),
-                NewsFeedTuningRow(key: EngineFeedMix.popular, title: "Popular", icon: .symbol("flame.fill")),
-                NewsFeedTuningRow(key: EngineFeedMix.newChannels, title: "New channels", icon: .symbol("safari.fill"))
-            ]
-        }
+    private func showNewsPremium() {
+        let premium = self.context.sharedContext.makePremiumIntroController(context: self.context, source: .settings, forceDark: false, dismissed: nil)
+        premium.navigationPresentation = .modal
+        self.controller?.push(premium)
     }
 
     /// The panel's starting shares: the last applied mix, else the server's selected topics evenly (or every topic
@@ -938,7 +931,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 return shares.map { $0 / total }
             }
         }
-        if case .server = self.feedSource, let selected = self.forYou.interestCategories?.selectedIds, !selected.isEmpty {
+        if case .server = self.feedSource, let selected = self.forYou?.interestCategories?.selectedIds, !selected.isEmpty {
             let selectedKeys = Set(selected.map(EngineFeedMix.topic))
             let count = Double(rows.filter { selectedKeys.contains($0.key) }.count)
             if count > 0.0 {
@@ -953,23 +946,33 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             return
         }
         self.releaseRequestsIfNeeded()
-        let _ = (self.context.engine.feed.feedMix()
+        let _ = (combineLatest(self.context.engine.feed.feedMix(), self.context.engine.feed.interestCategories())
         |> take(1)
-        |> deliverOnMainQueue).start(next: { [weak self, weak sourceView] mix in
+        |> deliverOnMainQueue).start(next: { [weak self, weak sourceView] mix, categories in
             guard let self, let sourceView, let controller = self.controller else {
                 return
             }
-            let rows = self.tuningRows()
+            let rows = ((self.forYou?.interestCategories ?? categories)?.categories ?? []).map { category in
+                NewsFeedTuningRow(key: EngineFeedMix.topic(category.id), title: category.title, icon: category.emoji.map { .emoji($0) } ?? .symbol("number"))
+            }
             let shares = self.tuningShares(rows: rows, mix: mix)
             let subtitle: String
             switch self.feedSource {
             case .server:
                 subtitle = "Telegram's feed takes a topic on or off: any share turns it on."
             case .device:
-                subtitle = "What For you picks from the recommended channels."
+                subtitle = self.presentationData.strings.News_Tuning_Preview
             }
             var contextController: ContextController?
-            let actions = NewsFeedTuningActions(apply: { [weak self] shares in
+            var openPremium: (() -> Void)?
+            if self.forYou == nil {
+                openPremium = { [weak self] in
+                    contextController?.dismiss(completion: { [weak self] in
+                        self?.showNewsPremium()
+                    })
+                }
+            }
+            let actions = NewsFeedTuningActions(openPremium: openPremium, apply: { [weak self] shares in
                 guard let self else {
                     return .complete()
                 }
@@ -980,14 +983,14 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 contextController?.dismiss(completion: nil)
             })
             let reduceMotion = self.presentationData.reduceMotion || UIAccessibility.isReduceMotionEnabled
-            let content = NewsFeedTuningContent(title: "Tune Your Feed", subtitle: subtitle, rows: rows, shares: shares, reduceMotion: reduceMotion, actions: actions)
+            let content = NewsFeedTuningContent(title: self.presentationData.strings.News_Tuning_Title, subtitle: subtitle, rows: rows, shares: shares, reduceMotion: reduceMotion, actions: actions)
             let menu = makeContextController(presentationData: self.presentationData, source: .reference(NewsTuneReferenceContentSource(controller: controller, sourceView: sourceView)), items: .single(ContextController.Items(content: .custom(content))), recognizer: nil, gesture: nil)
             contextController = menu
             self.context.sharedContext.mainWindow?.presentInGlobalOverlay(menu)
         })
     }
 
-    /// Apply: the mix is stored, the server's topics set (or the device feed's list rebuilt) and For you reloads from its
+    /// Apply: the mix is stored, the server's topics set and For you reloads from its
     /// top, under the panel's analysis. The work starts here, whoever listens: the returned signal only says when the
     /// feed has reloaded (the panel's checkmark waits for it), and dropping it cancels nothing.
     private func applyTuning(rows: [NewsFeedTuningRow], shares: [Double]) -> Signal<Never, NoError> {
@@ -995,27 +998,16 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         for (row, share) in zip(rows, shares) {
             mixShares[row.key] = share
         }
-        let feed = self.forYou.feed
-        let source = self.feedSource
+        guard let forYou = self.forYou else {
+            return .complete()
+        }
         let isDone = ValuePromise<Bool>(false, ignoreRepeated: true)
         let _ = (self.context.engine.feed.setFeedMix(EngineFeedMix(shares: mixShares))
-        |> deliverOnMainQueue).start(completed: { [weak self] in
-            guard let self else {
+        |> deliverOnMainQueue).start(completed: {
+            let ids = forYou.interestCategories?.categories.map(\.id) ?? []
+            forYou.applyInterests(newsMixSelectedTopics(ids: ids, shares: shares), completion: {
                 isDone.set(true)
-                return
-            }
-            switch source {
-            case .server:
-                let ids = self.forYou.interestCategories?.categories.map(\.id) ?? []
-                self.forYou.applyInterests(newsMixSelectedTopics(ids: ids, shares: shares), completion: {
-                    isDone.set(true)
-                })
-            case .device:
-                feed.mixChanged()
-                self.forYou.reloadFeed(completion: {
-                    isDone.set(true)
-                })
-            }
+            })
         })
         if self.selectedSegment != 0 {
             self.selectSegment(0)
@@ -1350,10 +1342,14 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             return
         }
         self.didReleaseRequests = true
-        self.forYou.releaseRequests()
+        if let forYou = self.forYou {
+            forYou.releaseRequests()
+            self.context.engine.feed.resumeEventReporting()
+        } else {
+            // Tune can preview topics without starting a recommendations feed.
+            self.previewTopics.set(self.context.engine.feed.refreshInterestCategories().start())
+        }
         self.added.releaseRequests()
-        // Events a previous run left in the reporter's outbox go out now, not with the next action.
-        self.context.engine.feed.resumeEventReporting()
     }
 
     func didAppear() {
@@ -1364,7 +1360,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.refreshController.isScreenVisible = true
         self.added.feed.revalidate()
         // For you fetches a new batch, put above the rows under its New posts pill.
-        self.forYou.refreshOnOpen()
+        self.forYou?.refreshOnOpen()
         self.updateReadMetricsState()
         self.feedEvents.uncover()
     }
@@ -1404,7 +1400,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.releaseRequestsIfNeeded()
         self.activeList.scroll(toIndex: 0, pointOffset: 0.0, transition: .immediate)
         if self.selectedSegment == 0 {
-            self.forYou.reloadFeed()
+            self.forYou?.reloadFeed()
         } else {
             // The reload is the user's own request: its window opens at the read mark however the list was
             // scrolled before.
@@ -1429,7 +1425,28 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         tabBarController.updateIsTabBarMinimized(value, transition: .animated(duration: 0.4, curve: .spring))
     }
 
+    private var shakingPremiumTab = false
+
     private func selectSegment(_ index: Int) {
+        if index == 0 && self.forYou == nil {
+            guard !self.shakingPremiumTab else { return }
+            if self.presentationData.reduceMotion || UIAccessibility.isReduceMotionEnabled {
+                self.showNewsPremium()
+                return
+            }
+            self.shakingPremiumTab = true
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self] in
+                guard let self else { return }
+                self.shakingPremiumTab = false
+                if self.isScreenVisible && !self.isSearchActive {
+                    self.showNewsPremium()
+                }
+            }
+            self.headerView.segmentNode.shakeForYou()
+            CATransaction.commit()
+            return
+        }
         let displayed = self.tappedSegment ?? self.selectedSegment
         guard index != displayed else {
             if self.tappedSegment == nil {
@@ -1494,7 +1511,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         if index == 1 {
             self.added.feed.revalidate()
         } else {
-            self.forYou.refreshOnOpen()
+            self.forYou?.refreshOnOpen()
         }
         self.trackAddedReading()
         self.trackForYouNewPosts()
@@ -1557,7 +1574,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private func analytics(of list: NewsFeedListView) -> NewsListAnalytics {
         if list === self.forYouList {
             return NewsListAnalytics(surface: .feed, recommendation: { [weak self] messageId in
-                return self?.forYou.recommendation(for: messageId)
+                return self?.forYou?.recommendation(for: messageId)
             })
         } else if list === self.addedList {
             return NewsListAnalytics(surface: .added, recommendation: { _ in
@@ -1734,7 +1751,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                         return
                     }
                     if segment == 0 {
-                        self.forYou.removeAd(opaqueId: opaqueId)
+                        self.forYou?.removeAd(opaqueId: opaqueId)
                     } else {
                         self.added.removeAd(opaqueId: opaqueId)
                     }
@@ -1902,7 +1919,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         switch self.selectedSegment {
         case 0:
             list = self.forYouList
-            shownAds = self.forYou.shownAds
+            shownAds = self.forYou?.shownAds ?? [:]
         case 1:
             list = self.addedList
             shownAds = self.added.shownAds
@@ -1914,7 +1931,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 continue
             }
             if self.selectedSegment == 0 {
-                self.forYou.markAdShown(opaqueId: adIdentity.opaqueId)
+                self.forYou?.markAdShown(opaqueId: adIdentity.opaqueId)
             } else {
                 self.added.markAdShown(opaqueId: adIdentity.opaqueId)
             }
@@ -2110,7 +2127,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             return
         }
         let environment = self.itemEnvironment(list: self.forYouList)
-        let forYouRows = self.forYou.items(environment: environment)
+        guard let forYouRows = self.forYou?.items(environment: environment) else { return }
         self.forYouList.setShowsSkeleton(forYouRows.isLoading, theme: environment.presentationData.theme, rowLayout: environment.skeletonRowLayout, bubbles: self.bubbleSkeletonParameters())
         self.forYouHasPosts = forYouRows.hasPosts
         self.forYouList.update(size: layout.size, insets: self.feedListInsets, items: forYouRows.items, scrollTo: nil, anchorMode: anchorMode, animatesInsertions: animatesInsertions, transition: transition)
@@ -2149,7 +2166,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         guard !self.isReady else {
             return
         }
-        let isDecided = self.selectedSegment == 0 ? self.forYou.hasDecidedFirstContent : self.added.hasDecidedFirstContent
+        let isDecided = self.selectedSegment == 0 ? (self.forYou?.hasDecidedFirstContent ?? false) : self.added.hasDecidedFirstContent
         guard isDecided else {
             return
         }
@@ -2285,7 +2302,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 return
             }
             if self.forYouList.coreList.reachedLoadedEdges.contains(.bottom) {
-                self.forYou.feed.loadMore()
+                self.forYou?.feed.loadMore()
             }
         }
     }
@@ -2358,10 +2375,10 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     /// The New posts pill's posts on screen and below it are seen (`NewsForYouNewPosts`), as `trackAddedReading`
     /// reads Added's: only while For you is on screen.
     private func trackForYouNewPosts(settled: Bool = false) {
-        guard self.isScreenVisible, self.selectedSegment == 0, !self.isSearchActive, !self.forYou.newPosts.unseen.isEmpty else {
+        guard self.isScreenVisible, self.selectedSegment == 0, !self.isSearchActive, self.forYou?.newPosts.unseen.isEmpty == false else {
             return
         }
-        self.forYou.noteVisibleRows(identities: self.forYouList.items.map(\.identity), rows: self.forYouList.visibleRowFrames(settled: settled), viewport: self.forYouList.viewport)
+        self.forYou?.noteVisibleRows(identities: self.forYouList.items.map(\.identity), rows: self.forYouList.visibleRowFrames(settled: settled), viewport: self.forYouList.viewport)
     }
 
     /// For you's New posts pill: shown while posts an open's refresh put above the screen are not scrolled to. It reads
@@ -2371,9 +2388,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             return
         }
         var title: String?
-        if !self.isSearchActive, !self.forYou.newPosts.unseen.isEmpty {
-            let count = self.forYou.newPosts.countAbove(identities: self.forYouList.items.map(\.identity), rows: self.forYouList.visibleRowFrames(settled: settled), viewport: self.forYouList.viewport)
-            if count > 0 {
+        if !self.isSearchActive, self.forYou?.newPosts.unseen.isEmpty == false {
+            let count = self.forYou?.newPosts.countAbove(identities: self.forYouList.items.map(\.identity), rows: self.forYouList.visibleRowFrames(settled: settled), viewport: self.forYouList.viewport)
+            if let count, count > 0 {
                 title = "↑ " + self.presentationData.strings.News_NewPostsPill
             }
         }
@@ -2758,7 +2775,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
         let list = page == 0 ? self.forYouList : self.addedList
         let anchorMode: CoreListAnchorMode = slides || list.isAtTopEdge ? .automatic : .preserveVisibleContent
         if page == 0 {
-            self.forYou.revealPullRefresh(now: now)
+            self.forYou?.revealPullRefresh(now: now)
             self.updateForYouList(transition: transition, anchorMode: anchorMode, animatesInsertions: false)
         } else {
             self.added.revealPullRefresh(now: now)

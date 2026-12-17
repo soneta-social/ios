@@ -203,7 +203,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         super.containerLayoutUpdated(layout, transition: transition)
     }
     
-    public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
+    public func addRootControllers(showCallsTab: Bool, newsSource: EngineFeedSource) {
         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
         tabBarController.navigationPresentation = .master
         // The server's killswitch for swipes between tabs: any value turns them off, from the next swipe on.
@@ -219,8 +219,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             chatListController.tabBarItem.accessibilityValue = sharedContext.switchingData.chatListBadgeAccessibilityValue
         }
         let callListController = CallListController(context: self.context, mode: .tab)
-        // Created even when hidden, like the calls tab: `updateRootControllers` shows and hides it.
-        let newsController = NewsScreen(context: self.context)
+        let newsController = NewsScreen(context: self.context, feedSource: newsSource)
         
         var controllers: [ViewController] = []
         
@@ -228,16 +227,11 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         contactsController.switchToChatsController = {  [weak self] in
             self?.openChatsController(activateSearch: false)
         }
-        if !showNewsTab {
-            controllers.append(contactsController)
-        }
         
         if showCallsTab {
             controllers.append(callListController)
         }
-        if showNewsTab {
-            controllers.append(newsController)
-        }
+        controllers.append(newsController)
         controllers.append(chatListController)
         
         var restoreSettignsController: (ViewController & SettingsController)?
@@ -281,27 +275,29 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.pushViewController(tabBarController, animated: false)
     }
         
-    public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
+    public func updateRootControllers(showCallsTab: Bool, newsSource: EngineFeedSource) {
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
         var controllers: [ViewController] = []
-        if !showNewsTab {
-            controllers.append(self.contactsController!)
-        }
         if showCallsTab {
             controllers.append(self.callListController!)
         }
-        if showNewsTab, let newsController = self.newsController {
+        let previousNews = self.newsController
+        if previousNews?.feedSource != newsSource {
+            self.newsController = NewsScreen(context: self.context, feedSource: newsSource)
+        }
+        if let newsController = self.newsController {
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
         controllers.append(self.accountSettingsController!)
 
-        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
+        // Keep News selected across source changes. If Calls disappears, select Chats.
         var selectedIndex: Int?
         if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
-            selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
+            let replacement: ViewController? = currentController === previousNews ? self.newsController : self.chatListController
+            selectedIndex = controllers.firstIndex(where: { $0 === replacement })
         }
         rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
     }

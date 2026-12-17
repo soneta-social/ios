@@ -13,6 +13,12 @@ import NewsFeedSupport
 /// (`PeerInfoPaneContainerNode`), on a `GlassBackgroundView` inside a `GlassBackgroundContainerView`, in its `.fill`
 /// layout so each tab gets half. The header sizes and places it as the mockup's island (Feed2 FeedScreen.swift:216-249).
 final class NewsSegmentNode: ASDisplayNode {
+    var forYouLocked = false
+
+    func shakeForYou() {
+        (self.tabs.view as? HorizontalTabsComponent.View)?.shakeTab(id: AnyHashable(0))
+    }
+
     private let backgroundContainer = GlassBackgroundContainerView(spacing: NewsRefreshMetrics.pullSpacing)
     private let backgroundView = GlassBackgroundView()
     /// The pull-to-refresh drop: in the same glass container as the island, so they merge on iOS 26.
@@ -33,7 +39,7 @@ final class NewsSegmentNode: ASDisplayNode {
     }
 
     private func tabsComponent(context: AccountContext, theme: PresentationTheme, strings: PresentationStrings, selectedIndex: Int, layout: HorizontalTabsComponent.Layout, liftWhileSwitching: Bool, action: @escaping (Int) -> Void) -> HorizontalTabsComponent {
-        let titles = [strings.News_Segment_ForYou, strings.News_Segment_Added]
+        let titles = [(self.forYouLocked ? "🔒 " : "") + strings.News_Segment_ForYou, strings.News_Segment_Added]
         return HorizontalTabsComponent(
             context: context,
             theme: theme,
