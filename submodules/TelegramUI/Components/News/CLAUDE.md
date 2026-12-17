@@ -7,12 +7,8 @@ run via `Make.py test --target`).
 
 ## News follows the feed API's switch
 
-`isNewsFeedEnabled` takes `apiIsAvailable` (default `newsFeedApiIsAvailable`, which is TelegramCore's
-`TELEGRAM_NEWS_FEED_API`; `submodules/TelegramApi/CLAUDE.md`, "Parking an API") and is false while it is, before
-`news_feed` and Premium. With the feed API parked the tab, the channel bar's News states and the title's mute badge are
-gone for every account; `NewsScreen` is still created, like the hidden Calls tab, and never loads, so no feed context
-starts. The app's News code has no `#if`: it compiles and its tests run in either build; the parameter exists so the
-tests can pin the app-config rule as it applies with the API.
+Soneta shows News to every account. `isNewsFeedEnabled` gates server feeds and channel controls
+(Add to News and the mute badge). When the API is parked or the account lacks access, Added runs on the device and For you is locked. See "Without the server's feed" below.
 
 ## Compact / Expanded posts (2026-10-23; the header's switch 2026-11-24)
 
@@ -490,26 +486,19 @@ gets News as any other.
 ## Without the server's feed: feeds built on the device (Soneta, 2026-12-13)
 
 `newsFeedSource` (NewsFeedSupport, tested) picks `EngineFeedSource.server` where `isNewsFeedEnabled` offers the feed and
-`.device` otherwise, once per `NewsScreenNode`; the bindings, the search and the votes take it. With `.device` nothing
-goes to `feed.*`:
+`.device` otherwise. `AuthorizedApplicationContext` observes app configuration and the account peer's Premium
+status. When the source changes, `TelegramRootController` replaces `NewsScreen` and preserves the selected tab.
+Each screen uses one source for its bindings and search. With `.device`:
 
 - **Added** is `LocalChannelsFeedContextImpl` (TelegramCore, brought back from before 2026-11-26): the latest posts of
   the 40 most recently active subscribed broadcast channels (main and archived lists), each a Postbox history view
   whose holes fill as a chat's do, merged newest first, live, with a local read mark (filter -1). Held, its views track
   no holes (`LocalChannelsFeedHoldTests`).
-- **For you** is `DeviceForYouFeedContextImpl` (`DeviceForYouFeedContext.swift`): channels from
-  `channels.getChannelRecommendations` (the general list and up to 12 seeds' lists: liked channels first, counting
-  twice, then the most active subscribed ones), ranked by how many lists name them, without subscribed or hidden ones;
-  rebuilt every 6 h. A batch reads the next channels' latest 15 posts (`messages.getHistory`, stored out of history as
-  the server feed's posts are) until it has 6 picks or has read 24 channels, at most 2 per channel: engagement (views
-  + 20 × reactions + 30 × forwards) over the channel's median, halved per 2 days of age, nothing older than 14 days or
-  shown before. Picks are interleaved so a channel's posts are not adjacent. At the list's end, the visited channels'
-  own recommendations extend it once per batch; with nothing new it is exhausted. A refresh starts the list again from
-  its top (shown posts are skipped) and prepends. Stored in its own cache entry (`deviceForYouFeed`), with the plan and
-  the last 3000 shown ids. The pure parts are tested (`DeviceForYouFeedTests`).
-- **Votes** stay on the device (`DeviceFeedPreferences`): Interesting makes the channel a seed, Not Interested hides it.
+- **For you** stays locked. No For you binding is created. A tap shakes its title and opens Premium over Added.
+- **Tune** previews the server's categories. Apply shows a Premium link without saving a mix or switching pages.
+  Without topics the link appears immediately.
 - **Search** is the subscribed channels' posts (`messages.searchGlobal`, broadcasts only).
-- **No ads, no interests block**: their contexts stay held and no interests are read.
+- **No ads, no interests block**: Added keeps ads held. Only the tuning preview reads interests.
 - Feed events and read metrics are still reported as before (the server may refuse them).
 - **Checking it on an account the server offers its feed to**: `TG_NEWS_FEED_SOURCE=device` (debug builds;
   `SIMCTL_CHILD_TG_NEWS_FEED_SOURCE=device` for `simctl launch`). On 2026-12-13 the server did give Soneta's own
@@ -541,7 +530,7 @@ After github.com/IlyaGrshin/FeedPrototype (GPL-2.0, commit 535d3c1). Its strings
 - **The tuning panel** (the header's leading sparkles button, `NewsTuneButtonComponent`; `NewsFeedTuningPanel.swift`)
   is a context menu's custom page out of the button, across the screen (the menu gives a custom page the screen's
   width and keeps a reference menu 16 pt from its edges, so the panel takes the width less those): one slider per row whose shares always add up to 100 %
-  (`newsMixShares`, `newsMixPercents`, tested) and Apply. Apply stores the mix (`TelegramEngine.Feed.setFeedMix`,
+  (`newsMixShares`, `newsMixPercents`, tested) and Apply. With server access, Apply stores the mix (`TelegramEngine.Feed.setFeedMix`,
   `EngineFeedMix`, kept with the device feed's votes) and shows For you from its top, reloading, while the panel
   "thinks" (`NewsFeedTuningAnalysisView`, FeedPrototype's analysis): the rows fade, their icons fly into bubbles (glass
   from iOS 26, one `UIGlassContainerEffect`; plain discs before) on a ring turning around the News tab's icon, lit in

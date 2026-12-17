@@ -56,7 +56,10 @@ public final class NewsScreen: ViewController {
         return self.newsNode.tabBarSwipeAllowedDirections(at: self.view.convert(point, to: self.newsNode.view))
     }
 
-    public init(context: AccountContext) {
+    public let feedSource: EngineFeedSource
+
+    public init(context: AccountContext, feedSource: EngineFeedSource) {
+        self.feedSource = feedSource
         self.context = context
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
 

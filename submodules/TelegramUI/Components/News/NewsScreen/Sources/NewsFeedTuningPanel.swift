@@ -69,6 +69,7 @@ final class NewsTuneButtonComponent: Component {
 /// What Apply hands the screen: `apply` starts the work (store the mix, set the topics, reload For you) and completes
 /// once the feed has reloaded; `ripple` runs the wave over the screen out of the checkmark; `close` folds the menu.
 struct NewsFeedTuningActions {
+    let openPremium: (() -> Void)?
     let apply: ([Double]) -> Signal<Never, NoError>
     let ripple: (UIView) -> Void
     let close: () -> Void
@@ -96,7 +97,9 @@ final class NewsFeedTuningContent: ContextControllerItemsContent {
     }
 
     func node(requestUpdate: @escaping (ContainedViewLayoutTransition) -> Void, requestUpdateApparentHeight: @escaping (ContainedViewLayoutTransition) -> Void) -> ContextControllerItemsNode {
-        return NewsFeedTuningNode(title: self.title, subtitle: self.subtitle, rows: self.rows, shares: self.shares, reduceMotion: self.reduceMotion, actions: self.actions)
+        let node = NewsFeedTuningNode(title: self.title, subtitle: self.subtitle, rows: self.rows, shares: self.shares, reduceMotion: self.reduceMotion, actions: self.actions)
+        node.requestUpdate = requestUpdate
+        return node
     }
 }
 
@@ -148,6 +151,8 @@ private final class NewsFeedTuningNode: ASDisplayNode, ContextControllerItemsNod
     private let subtitleLabel = UILabel()
     private var rowViews: [Row] = []
     private let emptyLabel = UILabel()
+    var requestUpdate: ((ContainedViewLayoutTransition) -> Void)?
+    private let premiumNote = UIButton(type: .system)
     private let applyButton = HighlightTrackingButton()
 
     private(set) var apparentHeight: CGFloat = 0.0
@@ -170,8 +175,13 @@ private final class NewsFeedTuningNode: ASDisplayNode, ContextControllerItemsNod
         self.emptyLabel.font = Font.regular(15.0)
         self.emptyLabel.numberOfLines = 0
         self.emptyLabel.textAlignment = .center
-        self.emptyLabel.isHidden = !rows.isEmpty
-        self.applyButton.setTitle("Apply", for: .normal)
+        self.emptyLabel.isHidden = !rows.isEmpty || actions.openPremium != nil
+        self.premiumNote.titleLabel?.numberOfLines = 0
+        self.premiumNote.titleLabel?.textAlignment = .center
+        self.premiumNote.titleLabel?.font = Font.regular(14.0)
+        self.premiumNote.isHidden = actions.openPremium == nil || !rows.isEmpty
+        self.premiumNote.addTarget(self, action: #selector(self.premiumPressed), for: .touchUpInside)
+        self.applyButton.isHidden = rows.isEmpty && actions.openPremium != nil
         self.applyButton.titleLabel?.font = Font.semibold(17.0)
         self.applyButton.layer.cornerRadius = Metrics.buttonHeight / 2.0
         self.applyButton.layer.cornerCurve = .continuous
@@ -237,11 +247,22 @@ private final class NewsFeedTuningNode: ASDisplayNode, ContextControllerItemsNod
             self.view.addSubview(views.percentLabel)
         }
         self.view.addSubview(self.applyButton)
+        self.view.addSubview(self.premiumNote)
         self.updatePercents()
     }
 
     func update(presentationData: PresentationData, constrainedWidth: CGFloat, maxHeight: CGFloat, bottomInset: CGFloat, transition: ContainedViewLayoutTransition) -> (cleanSize: CGSize, apparentHeight: CGFloat) {
+        self.applyButton.setTitle(presentationData.strings.News_Tuning_Apply, for: .normal)
         let theme = presentationData.theme
+        let note = NSMutableAttributedString(string: presentationData.strings.News_Tuning_Premium, attributes: [
+            .foregroundColor: theme.contextMenu.primaryColor,
+            .font: Font.regular(14.0)
+        ])
+        let link = (note.string as NSString).range(of: "Telegram Premium")
+        if link.location != NSNotFound {
+            note.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: link)
+        }
+        self.premiumNote.setAttributedTitle(note, for: .normal)
         if self.appliedTheme !== theme {
             self.appliedTheme = theme
             let primary = theme.contextMenu.primaryColor
@@ -270,7 +291,7 @@ private final class NewsFeedTuningNode: ASDisplayNode, ContextControllerItemsNod
         self.subtitleLabel.frame = CGRect(x: inset, y: self.titleLabel.frame.maxY + 2.0, width: textWidth, height: ceil(subtitleSize.height))
 
         var y = self.subtitleLabel.frame.maxY + 10.0
-        if self.rowViews.isEmpty {
+        if !self.emptyLabel.isHidden {
             let emptySize = self.emptyLabel.sizeThatFits(CGSize(width: textWidth, height: 200.0))
             self.emptyLabel.frame = CGRect(x: inset, y: y + 12.0, width: textWidth, height: ceil(emptySize.height))
             y = self.emptyLabel.frame.maxY + 12.0
@@ -291,7 +312,15 @@ private final class NewsFeedTuningNode: ASDisplayNode, ContextControllerItemsNod
         y += Metrics.buttonTop
         self.applyButton.bounds = CGRect(x: 0.0, y: 0.0, width: textWidth, height: Metrics.buttonHeight)
         self.applyButton.center = CGPoint(x: width / 2.0, y: y + Metrics.buttonHeight / 2.0)
-        y += Metrics.buttonHeight + inset
+        if !self.applyButton.isHidden {
+            y += Metrics.buttonHeight
+        }
+        if !self.premiumNote.isHidden {
+            let height = max(44.0, ceil(self.premiumNote.titleLabel?.sizeThatFits(CGSize(width: textWidth, height: 200.0)).height ?? 0.0) + 12.0)
+            self.premiumNote.frame = CGRect(x: inset, y: y, width: textWidth, height: height)
+            y += height
+        }
+        y += inset
 
         let size = CGSize(width: width, height: min(y, maxHeight))
         self.apparentHeight = size.height
@@ -327,11 +356,25 @@ private final class NewsFeedTuningNode: ASDisplayNode, ContextControllerItemsNod
         }
     }
 
+    @objc private func premiumPressed() {
+        self.actions.openPremium?()
+    }
+
     /// Think, then apply: the rows fade, their icons fly into the analysis' ring, the work runs meanwhile; once it is
     /// done (and the ring has turned a while) the bubbles merge into the checkmark, the wave runs out of it and the menu
     /// folds. Closed meanwhile (a tap outside), the work still finishes: the mix is stored and the feed reloads.
     @objc private func applyPressed() {
         guard !self.rowViews.isEmpty, self.analysisView == nil, let theme = self.appliedTheme else {
+            return
+        }
+        if self.actions.openPremium != nil {
+            if !self.reduceMotion {
+                self.applyButton.layer.addShakeAnimation()
+            }
+            if self.premiumNote.isHidden {
+                self.premiumNote.isHidden = false
+                self.requestUpdate?(.immediate)
+            }
             return
         }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()

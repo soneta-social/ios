@@ -646,6 +646,10 @@ public final class HorizontalTabsComponent: Component {
             self.state?.updated(transition: .easeInOut(duration: 0.25))
         }
         
+        public func shakeTab(id: AnyHashable) {
+            self.itemViews[id]?.regularView.view?.layer.addShakeAnimation()
+        }
+
         public func setOverlayContainerView(overlayContainerView: UIView) {
             self.lensView.setLiftedContainer(view: overlayContainerView)
         }

@@ -11,7 +11,6 @@ import NewsFeedComponents
 final class NewsForYouFeedBinding {
     private let context: AccountContext
     let feed: ForYouFeedContext
-    private let source: EngineFeedSource
     private(set) var state: ForYouFeedContext.State?
     private var messages: [EngineMessage.Id: EngineMessage] = [:]
     private var interests: EngineInterestCategories?
@@ -62,12 +61,10 @@ final class NewsForYouFeedBinding {
     /// `insertsAbove`: an open's refresh landed. Its posts go in above what is on screen, which must stay put.
     var updated: ((_ insertsAbove: Bool) -> Void)?
 
-    init(context: AccountContext, source: EngineFeedSource) {
+    init(context: AccountContext) {
         self.context = context
-        self.source = source
-        // Held until News is first shown (`releaseRequests()`): loading News sends nothing. Without the server's feed
-        // the posts come from channel recommendations, picked on the device.
-        self.feed = context.engine.feed.forYouFeedContext(source: source, requestsHeld: true)
+        // Held until News is first shown (`releaseRequests()`): loading News sends nothing.
+        self.feed = context.engine.feed.forYouFeedContext(source: .server, requestsHeld: true)
         self.ads = NewsFeedAdsModel(engine: context.engine, feed: .forYou)
         let engine = context.engine
         let state = self.feed.state
@@ -126,17 +123,14 @@ final class NewsForYouFeedBinding {
         self.ads.updated = { [weak self] in
             self?.updated?(true)
         }
-        // Without the server's feed there are no interests: the block is never shown.
-        if source == .server {
-            self.interestsDisposable = (engine.feed.interestCategories()
-            |> deliverOnMainQueue).start(next: { [weak self] interests in
-                guard let self else {
-                    return
-                }
-                self.interests = interests
-                self.updated?(false)
-            })
-        }
+        self.interestsDisposable = (engine.feed.interestCategories()
+        |> deliverOnMainQueue).start(next: { [weak self] interests in
+            guard let self else {
+                return
+            }
+            self.interests = interests
+            self.updated?(false)
+        })
     }
 
     deinit {
@@ -150,12 +144,8 @@ final class NewsForYouFeedBinding {
     /// News is shown for the first time: the feed's held requests go out, and the interests are fetched.
     func releaseRequests() {
         self.feed.releaseRequests()
-        // Ads and interests are the server feed's (`feed.getSponsoredMessages`, `feed.getInterestCategories`): without it
-        // they stay held, and the device-built feed places no interests block.
-        if self.source == .server {
-            self.ads.releaseRequests()
-            self.interestsRefreshDisposable.set(self.context.engine.feed.refreshInterestCategories().start())
-        }
+        self.ads.releaseRequests()
+        self.interestsRefreshDisposable.set(self.context.engine.feed.refreshInterestCategories().start())
     }
 
     /// The server's interest categories, for the tuning panel's rows (nil without the server's feed or before they load).

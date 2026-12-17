@@ -52,13 +52,23 @@ public func isNewsFeedEnabled(appConfiguration: AppConfiguration, isPremium: Boo
 
 /// Whether News is shown: the tab, and Contacts' row in Settings, which the tab takes the place of. Soneta shows it to
 /// every account. Where the server does not offer its feed (`isNewsFeedEnabled`, which still decides what is the
-/// server's own: Add to News, the channel bar's News states, the title's mute badge), the feeds are built on the device
+/// server's own: Add to News, the channel bar's News states, the title's mute badge), Added is built on the device
 /// (`newsFeedSource`).
 public func isNewsTabEnabled(appConfiguration: AppConfiguration, isPremium: Bool) -> Bool {
     return true
 }
 
-/// Where News' feeds come from: the server's feed where `isNewsFeedEnabled` offers it, built on the device otherwise.
+/// Server access supplies both tabs. On device only Added is available.
 public func newsFeedSource(appConfiguration: AppConfiguration, isPremium: Bool, apiIsAvailable: Bool = newsFeedApiIsAvailable) -> EngineFeedSource {
     return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium, apiIsAvailable: apiIsAvailable) ? .server : .device
+}
+
+/// The header stays visible in both modes. A locked tab opens Premium without switching feeds.
+public struct NewsFeedTabs: Equatable {
+    public let forYouLocked: Bool
+    public var initialSegment: Int { self.forYouLocked ? 1 : 0 }
+
+    public init(source: EngineFeedSource) {
+        self.forYouLocked = source == .device
+    }
 }

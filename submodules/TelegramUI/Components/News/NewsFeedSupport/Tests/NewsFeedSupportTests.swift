@@ -257,6 +257,15 @@ final class NewsFeedSupportTests: XCTestCase {
         }
     }
 
+    func testNewsOpensAddedAndLocksForYouOnlyWithoutServerAccess() {
+        for (setting, premium, locked) in [("premium", false, true), ("premium", true, false), ("enabled", false, false), ("disabled", true, true)] {
+            let source = newsFeedSource(appConfiguration: self.configuration(.string(setting), dev: nil), isPremium: premium, apiIsAvailable: true)
+            let tabs = NewsFeedTabs(source: source)
+            XCTAssertEqual(tabs.forYouLocked, locked)
+            XCTAssertEqual(tabs.initialSegment, locked ? 1 : 0)
+        }
+    }
+
     func testFeedsAreBuiltOnTheDeviceWithoutTheServersFeed() {
         XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(.string("enabled"), dev: nil), isPremium: false, apiIsAvailable: true), .server)
         XCTAssertEqual(newsFeedSource(appConfiguration: self.configuration(.string("premium"), dev: nil), isPremium: true, apiIsAvailable: true), .server)
