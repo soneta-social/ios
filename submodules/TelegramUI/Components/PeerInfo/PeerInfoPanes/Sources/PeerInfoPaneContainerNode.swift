@@ -588,22 +588,15 @@ private final class PeerInfoPendingPane {
             }
             paneNode = chatPaneNode
         case .wall:
-            // Soneta: the Wall group's posts, read in place; "Open Wall" opens the group's chat to post, join or reply.
+            // Soneta: the Wall group's chat with its input, newest post first: posting, replies, reactions and the
+            // message menu work as in the group; a non-member's first post joins it (`wallJoinGate`), as on Android.
             guard let wallPeer = data.wallPeer else {
                 preconditionFailure()
             }
-            let chatPaneNode = PeerInfoChatPaneNode(context: context, chatLocation: .peer(id: wallPeer.id), tag: nil, externalWallpaper: chatExternalWallpaper, statusKey: .wall, navigationController: chatControllerInteraction.navigationController)
+            let chatPaneNode = PeerInfoChatPaneNode(context: context, chatLocation: .peer(id: wallPeer.id), tag: nil, externalWallpaper: chatExternalWallpaper, statusKey: .wall, interactive: true, navigationController: chatControllerInteraction.navigationController)
             chatPaneNode.expandIfNeeded = {
                 expandIfNeeded()
             }
-            let navigationController = chatControllerInteraction.navigationController
-            let strings = (updatedPresentationData?.initial ?? context.sharedContext.currentPresentationData.with { $0 }).strings
-            chatPaneNode.floatingAction = (strings.ProfileWall_Open, {
-                guard let navigationController = navigationController() else {
-                    return
-                }
-                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(wallPeer)))
-            })
             paneNode = chatPaneNode
         }
         paneNode.externalDataUpdated = externalDataUpdated
@@ -667,6 +660,15 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
     }
     
     private var currentPanes: [PeerInfoPaneKey: PeerInfoPaneWrapper] = [:]
+    /// The keyboard's height over the profile, passed to a tab whose chat has input (Soneta's Wall).
+    private var inputHeight: CGFloat = 0.0
+
+    public func updateInputHeight(_ inputHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.inputHeight = inputHeight
+        for (_, pane) in self.currentPanes {
+            (pane.node as? PeerInfoChatPaneNode)?.updateInputHeight(inputHeight, transition: transition)
+        }
+    }
     private var pendingPanes: [PeerInfoPaneKey: PeerInfoPendingPane] = [:]
     private var shouldFadeIn = false
     private var initialStoryFolderId: Int64?
@@ -1113,6 +1115,10 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
         }
         
         self.currentParams = (size, sideInset, topInset, bottomInset, deviceMetrics, visibleHeight, expansionFraction, presentationData, data, areTabsHidden, disableTabSwitching, navigationHeight)
+        for (_, pane) in self.currentPanes {
+            // A tab made since the keyboard last changed takes its height.
+            (pane.node as? PeerInfoChatPaneNode)?.updateInputHeight(self.inputHeight, transition: .immediate)
+        }
         
         let backgroundColor: UIColor
         if self.currentPaneKey == .gifts {

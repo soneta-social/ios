@@ -490,6 +490,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     var forcedNavigationBarTheme: PresentationTheme?
     var forcedWallpaper: TelegramWallpaper?
     var hideTopPanels: Bool = false
+    /// Soneta's Wall: the join a non-member's first post waits for (`wallJoinGate`), shared by posts made meanwhile.
+    var wallJoin: Signal<Bool, NoError>?
     /// Shown in the bubble-free mode even with Bubble Mode on (`chatForcesBubbleFreeMode`).
     let forcesBubbleFreeMode: Bool
     
@@ -9241,7 +9243,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             if commit || !isScheduledMessages {
                 self.commitPurposefulAction()
                 
-                let _ = (enqueueMessages(account: self.context.account, peerId: peerId, messages: self.transformEnqueueMessages(messages, postpone: postpone))
+                let _ = (self.wallJoinGate(enqueueMessages(account: self.context.account, peerId: peerId, messages: self.transformEnqueueMessages(messages, postpone: postpone)))
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
                     if let strongSelf = self, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
                         strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()

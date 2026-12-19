@@ -384,7 +384,6 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     enum Section: Int, CaseIterable {
         case help
         case bio
-        case wall
         case birthday
         case info
         case account
@@ -439,12 +438,7 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
         items[.bio]!.append(PeerInfoScreenCommentItem(id: ItemBioHelp, text: bioPrivacyInfo, linkAction: { _ in
             interaction.openBioPrivacy()
         }))
-        
-        // Soneta: the profile's Wall, named by the saved bio.
-        let wallRow = profileWallEditRow(context: context, about: cachedData.about, strings: presentationData.strings)
-        items[.wall]!.append(PeerInfoScreenDisclosureItem(id: ItemProfileWall, label: wallRow.label.isEmpty ? .none : .text(wallRow.label), text: wallRow.title, icon: PresentationResourcesSettings.groups, action: {
-            interaction.editingOpenProfileWall()
-        }))
+
     }
     
     var birthday: TelegramBirthday?
@@ -542,6 +536,14 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
                 interaction.editingOpenPersonalChannel()
             }))
         }
+    }
+    
+    // Soneta: the profile's Wall, named by the saved bio, under the personal Channel (as on Android).
+    if let cachedData = data.cachedData as? CachedUserData {
+        let wallRow = profileWallEditRow(context: context, about: cachedData.about, strings: presentationData.strings)
+        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemProfileWall, label: wallRow.label.isEmpty ? .none : .text(wallRow.label), text: wallRow.title, icon: PresentationResourcesSettings.groups, action: {
+            interaction.editingOpenProfileWall()
+        }))
     }
     
     let automationBotTitle: String

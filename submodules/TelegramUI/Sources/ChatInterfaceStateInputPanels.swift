@@ -106,7 +106,7 @@ func inputPanelForChatPresentationIntefaceState(_ chatPresentationInterfaceState
         }
     }
     
-    if case .standard(.embedded) = chatPresentationInterfaceState.mode {
+    if chatPresentationInterfaceState.mode.isReadOnlyEmbedded {
         return (nil, nil)
     }
     
@@ -387,7 +387,7 @@ func inputPanelForChatPresentationIntefaceState(_ chatPresentationInterfaceState
             case .group:
                 switch channel.participationStatus {
                 case .kicked, .left:
-                    if !channel.flags.contains(.isMonoforum) && !isMember {
+                    if !channel.flags.contains(.isMonoforum) && !isMember && !wallPostJoinsGroup(chatPresentationInterfaceState) {
                         if let currentPanel = (currentPanel as? ChatChannelSubscriberInputPanelNode) ?? (currentSecondaryPanel as? ChatChannelSubscriberInputPanelNode) {
                             return (currentPanel, nil)
                         } else {
@@ -522,4 +522,17 @@ func inputPanelForChatPresentationIntefaceState(_ chatPresentationInterfaceState
     } else {
         return (nil, nil)
     }
+}
+
+/// Soneta's Wall (an interactive embedded chat): a public group the user has not joined shows the input as for a member,
+/// and the first post joins the group, then sends (`ChatControllerImpl.wallJoinGate`), as on Android. A group that takes
+/// join requests, or one the user was banned from, keeps its panel.
+func wallPostJoinsGroup(_ chatPresentationInterfaceState: ChatPresentationInterfaceState) -> Bool {
+    guard chatPresentationInterfaceState.mode.isInteractiveEmbedded, case .peer = chatPresentationInterfaceState.chatLocation else {
+        return false
+    }
+    guard let channel = chatPresentationInterfaceState.renderedPeer?.peer as? TelegramChannel, case .group = channel.info else {
+        return false
+    }
+    return channel.participationStatus == .left && channel.addressName != nil && !channel.flags.contains(.requestToJoin) && !channel.isForumOrMonoForum
 }

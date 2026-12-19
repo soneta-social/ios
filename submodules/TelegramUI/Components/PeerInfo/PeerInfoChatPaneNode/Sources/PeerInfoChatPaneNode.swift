@@ -98,6 +98,8 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     /// The wallpaper Profile v2 owns for its chat tabs (`ProfileChatWallpaper`): with it,
     /// the chat spans the whole pane and its messages pass under the tab strip and the bar, as other tabs' content does.
     private let externalWallpaper: ChatExternalWallpaper?
+    /// A chat with input (Soneta's Wall): `.embedded(interactive: true)`.
+    private let interactive: Bool
     /// With it, the wallpaper shown in the chat's area below the strip: a portal of the profile's at that wallpaper's own
     /// position on the screen, clipped there (`peerInfoChatPaneLayout`).
     private let wallpaperClipView: UIView?
@@ -163,29 +165,22 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     /// The page pins its tabs (a jump in the history while the page is below the pin).
     public var expandIfNeeded: (() -> Void)?
 
-    /// A button over the bottom of the history (Soneta's Wall tab: "Open Wall", the group's own chat, where posting,
-    /// joining and replies work; an embedded chat has no input panel).
-    public var floatingAction: (title: String, action: () -> Void)? {
-        didSet {
-            self.floatingButton?.removeFromSuperview()
-            self.floatingButton = nil
-            if self.floatingAction != nil {
-                let button = HighlightTrackingButton()
-                button.clipsToBounds = true
-                button.addTarget(self, action: #selector(self.floatingButtonPressed), for: .touchUpInside)
-                self.floatingButton = button
-                if self.isNodeLoaded {
-                    self.view.addSubview(button)
-                }
-            }
-        }
-    }
-    private var floatingButton: HighlightTrackingButton?
-    private static let floatingButtonHeight: CGFloat = 50.0
-    private static let floatingButtonMargin: CGFloat = 16.0
+    /// The keyboard's height over the profile, for a chat with input (Soneta's Wall): the chat lays its input panel out
+    /// above it. The profile sets it on its layout; a change lays the chat out again with the last pane parameters.
+    public private(set) var inputHeight: CGFloat = 0.0
+    private var relayout: ((ContainedViewLayoutTransition) -> Void)?
 
-    @objc private func floatingButtonPressed() {
-        self.floatingAction?.action()
+    public func updateInputHeight(_ inputHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        guard self.interactive, self.inputHeight != inputHeight else {
+            return
+        }
+        let wasHidden = self.inputHeight == 0.0
+        self.inputHeight = inputHeight
+        self.relayout?(transition)
+        if wasHidden && inputHeight > 0.0 {
+            // The keyboard covers the pane's bottom: the page pins the pane, so the history shows above it.
+            self.expandIfNeeded?()
+        }
     }
 
     /// The history's engine, which the profile links under its page (the history on CoreList's backend); nil while the
@@ -200,10 +195,11 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
         
-    public init(context: AccountContext, chatLocation: ChatLocation, tag: EngineMessage.Tags?, hideTopPanels: Bool = false, externalWallpaper: ChatExternalWallpaper? = nil, statusKey: PeerInfoPaneKey = .savedMessages, navigationController: @escaping () -> NavigationController?) {
+    public init(context: AccountContext, chatLocation: ChatLocation, tag: EngineMessage.Tags?, hideTopPanels: Bool = false, externalWallpaper: ChatExternalWallpaper? = nil, statusKey: PeerInfoPaneKey = .savedMessages, interactive: Bool = false, navigationController: @escaping () -> NavigationController?) {
         self.context = context
         self.navigationController = navigationController
         self.externalWallpaper = externalWallpaper
+        self.interactive = interactive
         if let externalWallpaper {
             let wallpaperClipView = UIView()
             wallpaperClipView.clipsToBounds = true
@@ -221,7 +217,7 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
         
         self.coveringView = UIView()
         
-        self.chatController = context.sharedContext.makeChatController(context: context, chatLocation: chatLocation, subject: tag.flatMap { .tag($0) }, botStart: nil, mode: .standard(.embedded(invertDirection: true)), params: (hideTopPanels || externalWallpaper != nil) ? ChatControllerParams(hideTopPanels: hideTopPanels, externalWallpaper: externalWallpaper) : nil)
+        self.chatController = context.sharedContext.makeChatController(context: context, chatLocation: chatLocation, subject: tag.flatMap { .tag($0) }, botStart: nil, mode: .standard(.embedded(invertDirection: true, interactive: interactive)), params: (hideTopPanels || externalWallpaper != nil) ? ChatControllerParams(hideTopPanels: hideTopPanels, externalWallpaper: externalWallpaper) : nil)
         self.chatController.navigation_setNavigationController(navigationController())
         
         super.init()
@@ -347,9 +343,6 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     }
     
     override public func didLoad() {
-        if let floatingButton = self.floatingButton, floatingButton.superview == nil {
-            self.view.addSubview(floatingButton)
-        }
         super.didLoad()
     }
     
@@ -399,38 +392,14 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
         self.coveringView.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
         transition.updateFrame(view: self.coveringView, frame: CGRect(origin: CGPoint(x: 0.0, y: -1.0), size: CGSize(width: size.width, height: topInset + 1.0)))
         
-        var combinedBottomInset = bottomInset
-        if let floatingButton = self.floatingButton, let floatingAction = self.floatingAction {
-            combinedBottomInset += PeerInfoChatPaneNode.floatingButtonHeight + PeerInfoChatPaneNode.floatingButtonMargin * 2.0
-            let buttonWidth = size.width - sideInset * 2.0 - PeerInfoChatPaneNode.floatingButtonMargin * 2.0
-            // `visibleHeight` is measured from the pane container's top, and the container places the pane above
-            // that by its own top inset (the pane's frame starts at -inset, set before this update), so the visible
-            // bottom in the pane is `visibleHeight - frame.minY`. While the profile shows only a strip of the pane it
-            // is near the pane's top: the button never leaves the pane (above it, it lay over the profile's rows) and
-            // shows only once the visible part has room for it.
-            let visibleBottom = min(size.height, visibleHeight - min(0.0, self.frame.minY)) - bottomInset
-            let buttonSpace = PeerInfoChatPaneNode.floatingButtonHeight + PeerInfoChatPaneNode.floatingButtonMargin * 2.0
-            let fits = visibleBottom - topInset >= buttonSpace
-            let buttonY = max(topInset + PeerInfoChatPaneNode.floatingButtonMargin, visibleBottom - PeerInfoChatPaneNode.floatingButtonMargin - PeerInfoChatPaneNode.floatingButtonHeight)
-            let buttonFrame = CGRect(x: sideInset + PeerInfoChatPaneNode.floatingButtonMargin, y: buttonY, width: buttonWidth, height: PeerInfoChatPaneNode.floatingButtonHeight)
-            floatingButton.isUserInteractionEnabled = fits
-            ComponentTransition(transition).setAlpha(view: floatingButton, alpha: fits ? 1.0 : 0.0)
-            floatingButton.backgroundColor = presentationData.theme.list.itemCheckColors.fillColor
-            floatingButton.layer.cornerRadius = PeerInfoChatPaneNode.floatingButtonHeight * 0.5
-            floatingButton.setTitle(floatingAction.title, for: .normal)
-            floatingButton.setTitleColor(presentationData.theme.list.itemCheckColors.foregroundColor, for: .normal)
-            floatingButton.titleLabel?.font = Font.semibold(17.0)
-            floatingButton.accessibilityLabel = floatingAction.title
-            floatingButton.highligthedChanged = { [weak floatingButton] highlighted in
-                floatingButton?.titleLabel?.alpha = highlighted ? 0.6 : 1.0
-            }
-            transition.updateFrame(view: floatingButton, frame: buttonFrame)
-            self.view.bringSubviewToFront(floatingButton)
+        self.relayout = { [weak self] transition in
+            self?.update(size: size, topInset: topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expandProgress, navigationHeight: navigationHeight, presentationData: presentationData, synchronous: false, transition: transition)
         }
+        let combinedBottomInset = bottomInset
         transition.updateFrame(node: self.chatController.displayNode, frame: chatFrame)
         self.chatController.updateIsScrollingLockedAtTop(isScrollingLockedAtTop: isScrollingLockedAtTop)
         // The pane is laid out on every step of a profile's scroll; the chat only when its layout changes.
-        let chatLayout = ContainerViewLayout(size: chatFrame.size, metrics: LayoutMetrics(widthClass: .compact, heightClass: .compact, orientation: nil), deviceMetrics: deviceMetrics, intrinsicInsets: UIEdgeInsets(top: chatTopInset, left: sideInset, bottom: combinedBottomInset, right: sideInset), safeInsets: UIEdgeInsets(top: chatTopInset + 4.0, left: sideInset, bottom: combinedBottomInset, right: sideInset), reservedCorners: .none, division: nil, additionalInsets: UIEdgeInsets(), statusBarHeight: nil, inputHeight: nil, inputHeightIsInteractivellyChanging: false, inVoiceOver: false, presentedInFormSheet: false)
+        let chatLayout = ContainerViewLayout(size: chatFrame.size, metrics: LayoutMetrics(widthClass: .compact, heightClass: .compact, orientation: nil), deviceMetrics: deviceMetrics, intrinsicInsets: UIEdgeInsets(top: chatTopInset, left: sideInset, bottom: combinedBottomInset, right: sideInset), safeInsets: UIEdgeInsets(top: chatTopInset + 4.0, left: sideInset, bottom: combinedBottomInset, right: sideInset), reservedCorners: .none, division: nil, additionalInsets: UIEdgeInsets(), statusBarHeight: nil, inputHeight: self.inputHeight > 0.0 ? self.inputHeight : nil, inputHeightIsInteractivellyChanging: false, inVoiceOver: false, presentedInFormSheet: false)
         if self.chatLayoutGate.admits(chatLayout) {
             self.chatController.containerLayoutUpdated(chatLayout, transition: transition)
         }

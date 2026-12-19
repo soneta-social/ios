@@ -634,8 +634,7 @@ public final class NewsScreen: ViewController {
         }))
     }
 
-    /// Read Later's list, from the "…" menu (the tab bar item's long press), where Android's News has it too: the
-    /// header's row has no room for a second button beside the tabs.
+    /// Read Later's list, from the header's bookmark button and the "…" menu (the tab bar item's long press).
     func openReadLater() {
         // The menu is the tab bar item's, which shows over any tab: a tab that is not selected is not the tab bar's
         // child and has no navigation controller, so the list goes on the root one.

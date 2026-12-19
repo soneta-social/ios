@@ -17804,7 +17804,7 @@ Error: %8$@";
 "SavedRounds.Forbidden" = "You can’t send video messages in this chat.";
 
 "ProfileWall.Title" = "Wall";
-"ProfileWall.Open" = "Open Wall";
+"ProfileWall.ShowInChat" = "Show in Chat";
 "ProfileWall.Empty" = "No posts yet";
 "WallSetup.Create" = "Create Wall";
 "WallSetup.Resume" = "Finish Wall Setup";

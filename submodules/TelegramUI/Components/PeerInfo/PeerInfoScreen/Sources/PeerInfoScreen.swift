@@ -6225,6 +6225,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             // iPhone Duo: the panes and tabs stay out of the side strip; the container stays full width.
             let paneSideInsets = peerInfoSideInsets(layout: layout)
             self.paneContainerNode.stripInsets = (paneSideInsets.stripLeft, paneSideInsets.stripRight)
+            // Soneta's Wall: its chat has input, and lays its input panel out above the keyboard (not while editing,
+            // whose fields are the profile's own).
+            self.paneContainerNode.updateInputHeight(self.state.isEditing ? 0.0 : (layout.inputHeight ?? 0.0), transition: transition)
             self.paneContainerNode.update(size: self.paneContainerNode.bounds.size, sideInset: paneSideInsets.paneSideInset, topInset: paneContainerTopInset, bottomInset: bottomInset, deviceMetrics: layout.deviceMetrics, visibleHeight: visibleHeight, expansionFraction: self.initialExpandPanes ? 1.0 : effectiveAreaExpansionFraction, presentationData: self.presentationData, data: self.data, areTabsHidden: self.headerNode.customNavigationContentNode != nil, disableTabSwitching: disableTabSwitching, navigationHeight: navigationHeight, transition: transition)
             // A pinned tab on CoreList's engine at its top hands a drag down to the page, which unpins the tabs in one
             // gesture (the user, 2026-11-18); a tab that is not pinned is locked at its top anyway.

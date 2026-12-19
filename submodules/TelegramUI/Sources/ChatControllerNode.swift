@@ -258,7 +258,16 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var inlineSearchResultsReady: Bool = false
     private var inlineSearchResultsScrollingState: (domain: ChatSearchDomain, query: String, state: ChatInlineSearchResultsListComponent.ScrollingState)?
     
-    var isScrollingLockedAtTop: Bool = false
+    var isScrollingLockedAtTop: Bool = false {
+        didSet {
+            // Applied at once: the host changes the lock as its page pins or unpins the tab, which need not change the
+            // chat's layout (a profile tab's chat is laid out only when its layout changes), and a lock applied only in
+            // a layout pass could keep the history's scrolling off after the page pinned it.
+            if self.isScrollingLockedAtTop != oldValue && self.isNodeLoaded {
+                self.updateHistoryScrollLock()
+            }
+        }
+    }
     /// The lock as applied to the history over time, with the chat's own hold (`ScrollChainLockState`).
     private var historyLockState = ScrollChainLockState()
 
@@ -1008,7 +1017,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         var isChatPreview = false
         switch chatPresentationInterfaceState.mode {
         case let .standard(standardMode):
-            if case .embedded(true) = standardMode {
+            if case .embedded(true, _) = standardMode {
                 // A profile tab's embedded chat (Saved, Polls): top-down, on CoreList's backend so it joins the page's
                 // scroll chain (`historyForcesCoreListBackend`).
                 historyNodeRotated = false
@@ -2233,6 +2242,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         let inputPanelBandMinY = inputPanelBandMaxY - max(44.0, self.inputPanelNode?.frame.height ?? 0.0)
         let inputPanelSideInsets = sideColumnBandInsets(layout: layout, bandMinY: inputPanelBandMinY, bandMaxY: inputPanelBandMaxY, column: sideColumnExtent)
         
+        // Soneta's Wall: its composer is at the top of a profile tab, away from the screen's rounded corners.
+        let inputPanelsKeepClearOfScreenCorners = !self.chatPresentationInterfaceState.mode.isInteractiveEmbedded
+        inputPanelNodes.primary?.keepsClearOfScreenCorners = inputPanelsKeepClearOfScreenCorners
+        inputPanelNodes.secondary?.keepsClearOfScreenCorners = inputPanelsKeepClearOfScreenCorners
         if let inputPanelNode = inputPanelNodes.primary, !previewing {
             if inputPanelNode !== self.inputPanelNode {
                 if let inputTextPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
@@ -2769,6 +2782,34 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
         }
         
+        // Soneta's Wall (a profile tab's chat with input): the composer is pinned at the top of the history, over the
+        // newest post, as on Android; the keyboard and the emoji panel still come up from the bottom. The history then
+        // starts below the panels, and nothing is kept clear for them at the bottom.
+        var topInputPanelsHeight: CGFloat = 0.0
+        if self.chatPresentationInterfaceState.mode.isInteractiveEmbedded && !self.dismissedAsOverlay {
+            let topPanelsInset: CGFloat = 6.0
+            var panelsMaxY = insets.top + topPanelsInset
+            if var frame = inputPanelFrame {
+                frame.origin.y = panelsMaxY + inputPanelHideOffset
+                inputPanelFrame = frame
+                panelsMaxY = frame.maxY
+            }
+            if var frame = accessoryPanelFrame {
+                frame.origin.y = panelsMaxY + accessoryPanelsInset + inputPanelHideOffset
+                accessoryPanelFrame = frame
+                panelsMaxY = frame.maxY
+            }
+            if var frame = secondaryInputPanelFrame {
+                frame.origin.y = panelsMaxY + 8.0
+                secondaryInputPanelFrame = frame
+                panelsMaxY = frame.maxY
+            }
+            if inputPanelsHeight > 0.0 {
+                topInputPanelsHeight = panelsMaxY - insets.top
+            }
+            inputPanelsHeight = 0.0
+        }
+        
         var containerInsets = insets
         if let dismissAsOverlayLayout = self.dismissAsOverlayLayout {
             if let inputNodeHeightAndOverflow = inputNodeHeightAndOverflow {
@@ -2838,6 +2879,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             if self.inputPanelNode == nil {
                 inputBackgroundFrame.origin.y = layout.size.height
             }
+        }
+        if topInputPanelsHeight > 0.0 {
+            // The Wall's composer at the top: its clipping container (laid out from this frame down) starts there.
+            inputBackgroundFrame = CGRect(origin: CGPoint(x: 0.0, y: insets.top), size: CGSize(width: layout.size.width, height: topInputPanelsHeight))
         }
         
         let edgeEffectAlpha: CGFloat
@@ -2919,7 +2964,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             transition.updateFrame(node: scrollContainerNode, frame: CGRect(origin: CGPoint(), size: layout.size))
         }
         
-        let visibleAreaInset = UIEdgeInsets(top: containerInsets.top, left: 0.0, bottom: containerInsets.bottom + inputPanelsHeight + 8.0 + 8.0, right: 0.0)
+        let visibleAreaInset = UIEdgeInsets(top: containerInsets.top + topInputPanelsHeight, left: 0.0, bottom: containerInsets.bottom + inputPanelsHeight + 8.0 + 8.0, right: 0.0)
         self.visibleAreaInset = visibleAreaInset
         
         var loadingNodeInsets = visibleAreaInset
@@ -2977,6 +3022,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             listInsets.top = current.bottom
             listInsets.bottom = current.top
             listInsets.top += 8.0
+            listInsets.top += topInputPanelsHeight
         }
         
         listInsets.left += floatingTopicsPanelInsets.left
@@ -2991,6 +3037,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         
         var emptyNodeInsets = insets
         emptyNodeInsets.bottom += inputPanelsHeight
+        emptyNodeInsets.top += topInputPanelsHeight
         self.validEmptyNodeLayout = (contentBounds.size, emptyNodeInsets, listInsets.left, listInsets.right)
         if let emptyNode = self.emptyNode, let emptyType = self.emptyType {
             let mappedType: ChatEmptyNode.Subject.EmptyType
@@ -3152,7 +3199,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
         
         if !self.historyNode.rotated {
-            apparentNavigateButtonsFrame = CGRect(origin: CGPoint(x: layout.size.width - layout.safeInsets.right - navigateButtonsSize.width - 6.0, y: insets.top + 6.0), size: navigateButtonsSize)
+            apparentNavigateButtonsFrame = CGRect(origin: CGPoint(x: layout.size.width - layout.safeInsets.right - navigateButtonsSize.width - 6.0, y: insets.top + topInputPanelsHeight + 6.0), size: navigateButtonsSize)
         }
         
         var isInputExpansionEnabled = false
@@ -6458,7 +6505,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     /// A profile tab's embedded chat (`.embedded(true)`: the Saved and Polls tabs) is a top-down history on CoreList's
     /// backend, so its engine can join the page's scroll chain; every other non-rotated history keeps `ListViewImpl`.
     static func historyForcesCoreListBackend(_ mode: ChatControllerPresentationMode) -> Bool {
-        if case .standard(.embedded(true)) = mode {
+        if case .standard(.embedded(true, _)) = mode {
             return true
         }
         return false

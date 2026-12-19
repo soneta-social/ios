@@ -852,6 +852,10 @@ extension ChatControllerImpl {
                 if allPeers?.count == 1 {
                     allPeers = nil
                 }
+                if strongSelf.presentationInterfaceState.mode.isInteractiveEmbedded {
+                    // Soneta's Wall posts as the account, as on Android: no send-as selector in its composer.
+                    allPeers = nil
+                }
                 
                 var currentSendAsPeerId = strongSelf.presentationInterfaceState.currentSendAsPeerId
                 if let peerId = currentSendAsPeerId, let peer = allPeers?.first(where: { $0.peer.id == peerId }) {
@@ -1128,7 +1132,7 @@ extension ChatControllerImpl {
                         signal = enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: transformedMessages)
                     }
                     
-                    let _ = (signal
+                    let _ = (strongSelf.wallJoinGate(signal)
                     |> deliverOnMainQueue).startStandalone(next: { messageIds in
                         guard let strongSelf = self else {
                             return
@@ -1607,9 +1611,11 @@ extension ChatControllerImpl {
             }
             
             if let messageId = messageId {
-                let intrinsicCanSendMessagesHere = canSendMessagesToChat(strongSelf.presentationInterfaceState)
+                // A Wall post from a non-member joins the group first (`wallJoinGate`), so a reply goes in place too.
+                let intrinsicCanSendMessagesHere = canSendMessagesToChat(strongSelf.presentationInterfaceState) || wallPostJoinsGroup(strongSelf.presentationInterfaceState)
                 var canSendMessagesHere = intrinsicCanSendMessagesHere
-                if case .standard(.embedded) = strongSelf.presentationInterfaceState.mode {
+                if strongSelf.presentationInterfaceState.mode.isReadOnlyEmbedded {
+                    // Soneta's Wall (an embedded chat with input) replies in place, as the group does.
                     canSendMessagesHere = false
                 }
                 if case .inline = strongSelf.presentationInterfaceState.mode {
@@ -5020,7 +5026,18 @@ extension ChatControllerImpl {
             self.globalControlPanelsContextState = state
             self.requestLayout(transition: .animated(duration: 0.4, curve: .spring))
         })
-        
+
+        if self.presentationInterfaceState.mode.isInteractiveEmbedded {
+            // Soneta's Wall: a profile tab's chat with input never gets viewDidAppear, where a chat loads the emoji and
+            // sticker panel's data; without it the panel's button opens nothing.
+            self.chatDisplayNode.loadInputPanels(theme: self.presentationInterfaceState.theme, strings: self.presentationInterfaceState.strings, fontSize: self.presentationInterfaceState.fontSize)
+            // The history follows what plays, so a round video grows while it plays, as in the group (a standard chat
+            // subscribes in viewDidAppear).
+            globalControlPanelsContext.setTempVoicePlaylistItemChanged({ [weak self] previousItem, currentItem in
+                self?.chatDisplayNode.historyNode.voicePlaylistItemChanged(previousItem, currentItem)
+            })
+        }
+
         self.displayNodeDidLoad()
     }
     

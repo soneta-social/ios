@@ -183,8 +183,10 @@ func canReplyInChat(_ chatPresentationInterfaceState: ChatPresentationInterfaceS
     switch chatPresentationInterfaceState.mode {
     case .inline:
         return true
-    case .standard(.embedded):
-        return false
+    case let .standard(.embedded(_, interactive)):
+        if !interactive {
+            return false
+        }
     default:
         break
     }
@@ -509,7 +511,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
     }
     
     var isEmbeddedMode = false
-    if case .standard(.embedded) = chatPresentationInterfaceState.mode {
+    if chatPresentationInterfaceState.mode.isReadOnlyEmbedded {
         isEmbeddedMode = true
     }
 
@@ -968,8 +970,10 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
 
         var actions: [ContextMenuItem] = []
 
-        if isSharedMediaPolls && messages.count == 1 {
-            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.SharedMedia_ViewInChat, icon: { theme in
+        // Soneta's Wall: a post opens in the Wall group's own chat, as Android's "Show in Chat".
+        let isWallPost = chatPresentationInterfaceState.mode.isInteractiveEmbedded
+        if (isSharedMediaPolls || isWallPost) && messages.count == 1 {
+            actions.append(.action(ContextMenuActionItem(text: isWallPost ? chatPresentationInterfaceState.strings.ProfileWall_ShowInChat : chatPresentationInterfaceState.strings.SharedMedia_ViewInChat, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/GoToMessage"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
                 c?.dismiss(completion: {

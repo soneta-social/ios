@@ -255,7 +255,7 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
         self.updateSideColumn(params: params, transition: transition)
         // What the island keeps clear of at the row's end: the switch, or the band's edge once it is in the column (the
         // switch takes the "…" button's cell, so the geometry kept its terms).
-        let moreButtonMinX = newsHeaderRowTrailingObstacleX(width: width, safeRightInset: layout.safeInsets.right, trailingButtonsInset: layout.navigationBarTrailingButtonsInset, moreButtonInSideColumn: params.sideColumn != nil)
+        let moreButtonMinX = newsHeaderRowTrailingObstacleX(width: width, safeRightInset: layout.safeInsets.right, trailingButtonsInset: layout.navigationBarTrailingButtonsInset, moreButtonInSideColumn: params.sideColumn != nil, trailingButtonCount: 2)
 
         let geometry = newsHeaderGeometry(
             width: width,
@@ -379,11 +379,19 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
                                 }),
                                 NavigationBarComponent.Button.AccessibilityAction(name: params.strings.News_MarkAllAsRead, perform: { [weak self] in
                                     self?.markAllAsRead?()
-                                }),
-                                NavigationBarComponent.Button.AccessibilityAction(name: params.strings.ReadLater_Title, perform: { [weak self] in
-                                    self?.openReadLater?()
                                 })
                             ]
+                        ),
+                        // Read Later (Soneta 1.3), left of the switch, as Android's News has its bookmarks item beside
+                        // Tune. `rightButtons[0]` is the rightmost. The island keeps clear of both
+                        // (`newsHeaderRowTrailingObstacleX`, `trailingButtonCount`).
+                        NavigationBarComponent.Button(
+                            id: "readLater",
+                            content: .custom(AnyComponent(NewsTuneButtonComponent(symbolName: "bookmark"))),
+                            action: { [weak self] _ in
+                                self?.openReadLater?()
+                            },
+                            accessibilityLabel: params.strings.ReadLater_Title
                         )
                     ],
                     backPressed: nil
