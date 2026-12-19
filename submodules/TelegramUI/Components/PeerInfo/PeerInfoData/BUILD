@@ -27,6 +27,7 @@ swift_library(
         "//submodules/WebUI",
         "//submodules/WalletContext",
         "//submodules/TemporaryCachedPeerDataManager",
+        "//submodules/TelegramUI/Components/ProfileWall/ProfileWallModel",
     ],
     visibility = [
         "//visibility:public",

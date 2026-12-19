@@ -15,6 +15,7 @@ import PeerNameColorItem
 import WalletContext
 import NewsFeedSupport
 import PeerInfoData
+import ProfileWallUI
 
 enum SettingsSection: Int, CaseIterable {
     case edit
@@ -383,6 +384,7 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     enum Section: Int, CaseIterable {
         case help
         case bio
+        case wall
         case birthday
         case info
         case account
@@ -410,6 +412,7 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     let ItemPeerPersonalChannel = 13
     let ItemPeerChatAutomation = 14
     let ItemPeerChatAutomationHelp = 15
+    let ItemProfileWall = 16
     
     items[.help]!.append(PeerInfoScreenCommentItem(id: ItemNameHelp, text: presentationData.strings.EditProfile_NameAndPhotoOrVideoHelp))
     
@@ -435,6 +438,12 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
         }
         items[.bio]!.append(PeerInfoScreenCommentItem(id: ItemBioHelp, text: bioPrivacyInfo, linkAction: { _ in
             interaction.openBioPrivacy()
+        }))
+        
+        // Soneta: the profile's Wall, named by the saved bio.
+        let wallRow = profileWallEditRow(context: context, about: cachedData.about, strings: presentationData.strings)
+        items[.wall]!.append(PeerInfoScreenDisclosureItem(id: ItemProfileWall, label: wallRow.label.isEmpty ? .none : .text(wallRow.label), text: wallRow.title, icon: PresentationResourcesSettings.groups, action: {
+            interaction.editingOpenProfileWall()
         }))
     }
     

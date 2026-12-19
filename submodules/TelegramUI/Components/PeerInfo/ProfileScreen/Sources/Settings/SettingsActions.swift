@@ -421,7 +421,7 @@ extension SettingsScreen {
         self.present(controller, in: .window(.root))
         let context = self.context
         let navigationController = self.navigationController as? NavigationController
-        self.tipsPeerDisposable.set((context.engine.peers.resolvePeerByName(name: presentationData.strings.Settings_TipsUsername, referrer: nil)
+        self.tipsPeerDisposable.set((context.engine.peers.resolvePeerByName(name: SonetaLinks.featuresChannelUsername, referrer: nil)
         |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
             guard case let .result(result) = result else {
                 return .complete()

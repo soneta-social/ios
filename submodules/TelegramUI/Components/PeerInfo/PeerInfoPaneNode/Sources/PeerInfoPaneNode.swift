@@ -24,6 +24,8 @@ public enum PeerInfoPaneKey: Int32 {
     case similarChannels
     case similarBots
     case storyArchive
+    /// Soneta: the public group a user's bio names as their Wall, shown as an embedded chat.
+    case wall
     
     public init(tab: TelegramProfileTab) {
         switch tab {

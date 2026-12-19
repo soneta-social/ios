@@ -33,6 +33,7 @@ swift_library(
         "//submodules/Components/PagerComponent:PagerComponent",
         "//submodules/PremiumUI:PremiumUI",
         "//submodules/UndoUI:UndoUI",
+        "//submodules/PresentationDataUtils:PresentationDataUtils",
         "//submodules/ContextUI:ContextUI",
         "//submodules/StickerResources",
         "//submodules/TelegramPresentationData:TelegramPresentationData",

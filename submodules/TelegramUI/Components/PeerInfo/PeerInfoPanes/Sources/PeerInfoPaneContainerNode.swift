@@ -587,6 +587,24 @@ private final class PeerInfoPendingPane {
                 expandIfNeeded()
             }
             paneNode = chatPaneNode
+        case .wall:
+            // Soneta: the Wall group's posts, read in place; "Open Wall" opens the group's chat to post, join or reply.
+            guard let wallPeer = data.wallPeer else {
+                preconditionFailure()
+            }
+            let chatPaneNode = PeerInfoChatPaneNode(context: context, chatLocation: .peer(id: wallPeer.id), tag: nil, externalWallpaper: chatExternalWallpaper, statusKey: .wall, navigationController: chatControllerInteraction.navigationController)
+            chatPaneNode.expandIfNeeded = {
+                expandIfNeeded()
+            }
+            let navigationController = chatControllerInteraction.navigationController
+            let strings = (updatedPresentationData?.initial ?? context.sharedContext.currentPresentationData.with { $0 }).strings
+            chatPaneNode.floatingAction = (strings.ProfileWall_Open, {
+                guard let navigationController = navigationController() else {
+                    return
+                }
+                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(wallPeer)))
+            })
+            paneNode = chatPaneNode
         }
         paneNode.externalDataUpdated = externalDataUpdated
         paneNode.parentController = parentController
@@ -1486,6 +1504,8 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                         canReorder = true
                     case .polls:
                         content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_PanePolls, entities: [], enableAnimations: false))
+                    case .wall:
+                        content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.ProfileWall_Title, entities: [], enableAnimations: false))
                     }
                     
                     var tabAccessibilityLabel: String?

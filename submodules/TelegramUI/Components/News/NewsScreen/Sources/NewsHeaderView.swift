@@ -122,6 +122,8 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
     /// The tab bar item's menu (Reload Feed, Mark All as Read), which VoiceOver cannot long-press: the switch offers
     /// both as VoiceOver actions.
     var reloadFeed: (() -> Void)?
+    /// The same menu's Read Later (Soneta 1.3).
+    var openReadLater: (() -> Void)?
     var markAllAsRead: (() -> Void)?
     var selectSegment: ((Int) -> Void)?
 
@@ -377,6 +379,9 @@ final class NewsHeaderView: UIView, NavigationBarComponentTransitionSource {
                                 }),
                                 NavigationBarComponent.Button.AccessibilityAction(name: params.strings.News_MarkAllAsRead, perform: { [weak self] in
                                     self?.markAllAsRead?()
+                                }),
+                                NavigationBarComponent.Button.AccessibilityAction(name: params.strings.ReadLater_Title, perform: { [weak self] in
+                                    self?.openReadLater?()
                                 })
                             ]
                         )

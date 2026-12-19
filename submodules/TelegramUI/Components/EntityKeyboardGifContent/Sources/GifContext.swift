@@ -298,6 +298,9 @@ public final class GifContext {
                     )
                 )
             }
+        case .savedRounds:
+            // The Videos tab has its own source (ChatEntityKeyboardInputNode's SavedRoundsContext).
+            gifItems = .complete()
         }
         
         self.componentPromise.set(gifItems)

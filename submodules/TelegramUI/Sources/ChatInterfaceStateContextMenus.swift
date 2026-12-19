@@ -41,6 +41,7 @@ import AdsInfoScreen
 import AdsReportScreen
 import WalletContext
 import WalletSendScreen
+import ReadLaterUI
  
 private struct MessageContextMenuData {
     let starStatus: Bool?
@@ -1989,6 +1990,17 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
 
+        // Soneta's Read Later: the text of a message that may be forwarded, kept on this device (an album's captioned
+        // message).
+        if data.messageActions.options.contains(.forward), !isCopyProtected, let readLaterMessage = (messages.first(where: { !$0.text.isEmpty }) ?? messages.first).flatMap(EngineMessage.init), readLaterCanSave(readLaterMessage) {
+            actions.append(.action(ContextMenuActionItem(text: readLaterMenuTitle(context: context, message: readLaterMessage, strings: chatPresentationInterfaceState.strings), icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReadingList"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.dismissWithoutContent)
+                controllerInteraction.displayUndo(readLaterToggle(context: context, message: readLaterMessage))
+            })))
+        }
+
         if data.messageActions.options.contains(.forward) {
             if !isCopyProtected {
                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
@@ -1998,6 +2010,19 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     f(.dismissWithoutContent)
                 })))
             }
+        }
+
+        // Soneta: keep a round video in Saved Messages, where the media panel's Videos tab lists them (as Soneta for
+        // Android: a sent cloud message outside Saved Messages and secret chats, that does not disappear).
+        if data.messageActions.options.contains(.forward), !isCopyProtected, messages.count == 1, message.id.namespace == Namespaces.Message.Cloud, message.id.id > 0, message.id.peerId != context.account.peerId, message.id.peerId.namespace != Namespaces.Peer.SecretChat, !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }), message.media.contains(where: { ($0 as? TelegramMediaFile)?.isInstantVideo == true }) {
+            let messageId = message.id
+            actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.SavedRounds_Save, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Cloud"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.dismissWithoutContent)
+                let _ = enqueueMessages(account: context.account, peerId: context.account.peerId, messages: [.forward(source: messageId, threadId: nil, grouping: .none, attributes: [], correlationId: nil)]).startStandalone()
+                controllerInteraction.displayUndo(.info(title: nil, text: chatPresentationInterfaceState.strings.SavedRounds_Saved, timeout: nil, customUndoText: nil))
+            })))
         }
         
         if data.messageActions.options.contains(.report) {

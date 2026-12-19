@@ -58,6 +58,7 @@ import MediaResources
 import HashtagSearchUI
 import ActionSheetPeerItem
 import TelegramCallsUI
+import ProfileWallUI
 import PeerInfoAvatarListNode
 import PasswordSetupUI
 import CalendarMessageScreen
@@ -605,6 +606,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             },
             editingOpenNameColorSetup: { [weak self] in
                 self?.editingOpenNameColorSetup()
+            },
+            editingOpenProfileWall: { [weak self] in
+                self?.editingOpenProfileWall()
             },
             editingOpenInviteLinksSetup: { [weak self] in
                 self?.editingOpenInviteLinksSetup()
@@ -4126,6 +4130,29 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             })
         }
         self.controller?.push(controller)
+    }
+    
+    /// Soneta: adds, finishes or disables the profile's Wall (`openProfileWallSetup`). The setup writes the bio, so an
+    /// unsaved edit of it holds the setup back.
+    private func editingOpenProfileWall() {
+        guard let controller = self.controller, !controller.presentAccountFrozenInfoIfNeeded(), let navigationController = controller.navigationController as? NavigationController else {
+            return
+        }
+        guard let cachedData = self.data?.cachedData as? CachedUserData else {
+            return
+        }
+        let savedAbout = cachedData.about ?? ""
+        let hasUnsavedBio = self.state.updatingBio.flatMap { $0 != savedAbout } ?? false
+        openProfileWallSetup(context: self.context, about: savedAbout, hasUnsavedBio: hasUnsavedBio, navigationController: navigationController, updated: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            // The field shows the bio the server has now.
+            self.state = self.state.withUpdatingBio(nil)
+            if let (layout, navigationHeight) = self.validLayout {
+                self.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate, additive: false)
+            }
+        })
     }
     
     private func editingOpenNameColorSetup() {

@@ -29,6 +29,7 @@ import ChatControllerInteraction
 import FeaturedStickersScreen
 import Pasteboard
 import EntityKeyboardGifContent
+import PresentationDataUtils
 import LegacyMessageInputPanelInputView
 import GlassBackgroundComponent
 
@@ -469,6 +470,10 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
     }
     private let gifComponent = Promise<EntityKeyboardGifContent>()
     private var gifInputInteraction: GifPagerContentComponent.InputInteraction?
+
+    // Soneta: the Videos tab, the round video messages kept in Saved Messages.
+    private var savedRoundsContext: SavedRoundsContext?
+    private var savedRoundsInputInteraction: GifPagerContentComponent.InputInteraction?
 
     fileprivate var emojiInputInteraction: EmojiPagerContentComponent.InputInteraction?
     private var stickerInputInteraction: EmojiPagerContentComponent.InputInteraction?
@@ -1709,6 +1714,10 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
             }
         }
 
+        if interaction != nil, currentInputData.gifs != nil, let chatPeerId, chatPeerId.namespace != Namespaces.Peer.SecretChat {
+            self.setupSavedRounds(hideBackground: currentInputData.gifs?.component.hideBackground ?? false)
+        }
+
         if self.currentInputData.gifs != nil {
             let hasRecentGifs = context.engine.data.subscribe(TelegramEngine.EngineData.Item.OrderedLists.ListItems(collectionId: Namespaces.OrderedItemList.CloudRecentGifs))
             |> map { savedGifs -> Bool in
@@ -1982,14 +1991,20 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
 
                     return searchContainerNode
                 },
-                contentIdUpdated: { _ in },
+                contentIdUpdated: { [weak self] id in
+                    if id == AnyHashable("savedRounds") {
+                        // Saved or deleted elsewhere since the panel opened.
+                        self?.savedRoundsContext?.reload()
+                    }
+                },
                 deviceMetrics: deviceMetrics,
                 hiddenInputHeight: hiddenInputHeight,
                 inputHeight: inputHeight,
                 displayBottomPanel: true,
                 isExpanded: isExpanded && !self.isEmojiSearchActive,
                 clipContentToTopPanel: self.clipContentToTopPanel,
-                useExternalSearchContainer: self.useExternalSearchContainer
+                useExternalSearchContainer: self.useExternalSearchContainer,
+                savedRoundsContent: self.savedRoundsContent(interfaceState: interfaceState)
             )),
             environment: {},
             containerSize: CGSize(width: width, height: expandedHeight)
@@ -2348,6 +2363,157 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
             let contextController = makeContextController(presentationData: presentationData, source: .controller(ContextControllerContentSourceImpl(controller: gallery, sourceView: sourceView, sourceRect: sourceRect)), items: .single(ContextController.Items(content: .list(items))), gesture: gesture)
             strongSelf.interaction?.presentGlobalOverlayController(contextController, nil)
         })
+    }
+
+    // MARK: - Saved round videos (Soneta)
+
+    private func setupSavedRounds(hideBackground: Bool) {
+        let savedRoundsContext = SavedRoundsContext(context: self.context)
+        savedRoundsContext.stateUpdated = { [weak self] _ in
+            self?.performLayout(transition: .immediate)
+        }
+        self.savedRoundsContext = savedRoundsContext
+
+        self.savedRoundsInputInteraction = GifPagerContentComponent.InputInteraction(
+            performItemAction: { [weak self] item, view, rect in
+                self?.sendSavedRound(item: item, sourceView: view, sourceRect: rect, silentPosting: false, schedule: false)
+            },
+            openGifContextMenu: { [weak self] item, sourceView, sourceRect, gesture, _ in
+                self?.openSavedRoundContextMenu(item: item, sourceView: sourceView, sourceRect: sourceRect, gesture: gesture)
+            },
+            loadMore: { [weak self] token in
+                self?.savedRoundsContext?.loadMore(token: token)
+            },
+            openSearch: {
+            },
+            updateSearchQuery: { _ in
+            },
+            hideBackground: hideBackground,
+            hasSearch: false
+        )
+
+        savedRoundsContext.reload()
+    }
+
+    private func savedRoundsContent(interfaceState: ChatPresentationInterfaceState) -> GifPagerContentComponent? {
+        guard let savedRoundsContext = self.savedRoundsContext, let savedRoundsInputInteraction = self.savedRoundsInputInteraction else {
+            return nil
+        }
+        if interfaceState.interfaceState.editMessage != nil {
+            return nil
+        }
+        if case let .customChatContents(customChatContents) = interfaceState.subject, case .businessLinkSetup = customChatContents.kind {
+            return nil
+        }
+        let state = savedRoundsContext.state
+        return GifPagerContentComponent(
+            context: self.context,
+            inputInteraction: savedRoundsInputInteraction,
+            subject: .savedRounds,
+            items: state.items,
+            isLoading: state.isLoading,
+            loadMoreToken: state.loadMoreToken,
+            displaySearchWithPlaceholder: nil,
+            searchCategories: nil,
+            searchInitiallyHidden: true,
+            searchState: .empty(hasResults: false),
+            hideBackground: savedRoundsInputInteraction.hideBackground,
+            emptyText: interfaceState.strings.SavedRounds_Empty
+        )
+    }
+
+    /// Whether this chat refuses round video messages: a group's or channel's restriction, or a user who does not
+    /// accept voice and video messages.
+    private func savedRoundsForbidden() -> Bool {
+        guard let interfaceState = self.currentState?.interfaceState else {
+            return false
+        }
+        if !interfaceState.voiceMessagesAvailable {
+            return true
+        }
+        if let channel = interfaceState.renderedPeer?.peer as? TelegramChannel {
+            if canBypassRestrictions(chatPresentationInterfaceState: interfaceState) {
+                return false
+            }
+            return channel.hasBannedPermission(.banSendInstantVideos) != nil
+        } else if let group = interfaceState.renderedPeer?.peer as? TelegramGroup {
+            return group.hasBannedPermission(.banSendInstantVideos)
+        }
+        return false
+    }
+
+    private func sendSavedRound(item: GifPagerContentComponent.Item, sourceView: UIView, sourceRect: CGRect, silentPosting: Bool, schedule: Bool) {
+        if self.savedRoundsForbidden() {
+            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+            self.interaction?.presentController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: presentationData.strings.SavedRounds_Forbidden, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), nil)
+            return
+        }
+        // Sent as it is: the round video's own file, as a sticker or a GIF is (it is not added to the recent GIFs,
+        // which only take animated files).
+        let _ = self.interaction?.sendGif(item.file, sourceView, sourceRect, silentPosting, schedule)
+    }
+
+    private func openSavedRoundContextMenu(item: GifPagerContentComponent.Item, sourceView: UIView, sourceRect: CGRect, gesture: ContextGesture) {
+        guard let messageId = savedRoundMessageId(item) else {
+            gesture.cancel()
+            return
+        }
+        let context = self.context
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+
+        // The preview plays the round video, as the GIF menu's does.
+        let message = Message(stableId: 0, stableVersion: 0, id: MessageId(peerId: PeerId(0), namespace: Namespaces.Message.Local, id: 0), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 0, flags: [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: nil, text: "", attributes: [], media: [item.file.media], peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+        let gallery = context.sharedContext.makeGalleryController(context: context, source: .standaloneMessage(message, nil), streamSingleVideo: true, isPreview: true)
+
+        var items: [ContextMenuItem] = []
+        items.append(.action(ContextMenuActionItem(text: presentationData.strings.MediaPicker_Send, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
+        }, action: { [weak self] _, f in
+            f(.default)
+            self?.sendSavedRound(item: item, sourceView: sourceView, sourceRect: sourceRect, silentPosting: false, schedule: false)
+        })))
+
+        items.append(.action(ContextMenuActionItem(text: presentationData.strings.SharedMedia_ViewInChat, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/GoToMessage"), color: theme.actionSheet.primaryTextColor)
+        }, action: { [weak self] _, f in
+            f(.default)
+            guard let self, let navigationController = self.interaction?.getNavigationController() else {
+                return
+            }
+            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+            |> deliverOnMainQueue).start(next: { peer in
+                guard let peer else {
+                    return
+                }
+                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(
+                    navigationController: navigationController,
+                    context: context,
+                    chatLocation: .peer(peer),
+                    subject: .message(id: .id(messageId), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false),
+                    keepStack: .always
+                ))
+            })
+        })))
+
+        items.append(.action(ContextMenuActionItem(text: presentationData.strings.Conversation_ContextMenuDelete, textColor: .destructive, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.actionSheet.destructiveActionTextColor)
+        }, action: { [weak self] _, f in
+            f(.dismissWithoutContent)
+            guard let self else {
+                return
+            }
+            let alert = textAlertController(context: context, title: nil, text: presentationData.strings.SavedRounds_DeleteConfirm, actions: [
+                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                TextAlertAction(type: .destructiveAction, title: presentationData.strings.Common_Delete, action: { [weak self] in
+                    let _ = context.engine.messages.deleteMessagesInteractively(messageIds: [messageId], type: .forEveryone).start()
+                    self?.savedRoundsContext?.remove(messageId: messageId)
+                })
+            ])
+            self.interaction?.presentController(alert, nil)
+        })))
+
+        let contextController = makeContextController(presentationData: presentationData, source: .controller(ContextControllerContentSourceImpl(controller: gallery, sourceView: sourceView, sourceRect: sourceRect)), items: .single(ContextController.Items(content: .list(items))), gesture: gesture)
+        self.interaction?.presentGlobalOverlayController(contextController, nil)
     }
 
     public func scrollToGroupEmoji() {

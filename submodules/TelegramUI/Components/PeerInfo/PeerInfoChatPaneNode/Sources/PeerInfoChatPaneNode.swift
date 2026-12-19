@@ -163,6 +163,31 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     /// The page pins its tabs (a jump in the history while the page is below the pin).
     public var expandIfNeeded: (() -> Void)?
 
+    /// A button over the bottom of the history (Soneta's Wall tab: "Open Wall", the group's own chat, where posting,
+    /// joining and replies work; an embedded chat has no input panel).
+    public var floatingAction: (title: String, action: () -> Void)? {
+        didSet {
+            self.floatingButton?.removeFromSuperview()
+            self.floatingButton = nil
+            if self.floatingAction != nil {
+                let button = HighlightTrackingButton()
+                button.clipsToBounds = true
+                button.addTarget(self, action: #selector(self.floatingButtonPressed), for: .touchUpInside)
+                self.floatingButton = button
+                if self.isNodeLoaded {
+                    self.view.addSubview(button)
+                }
+            }
+        }
+    }
+    private var floatingButton: HighlightTrackingButton?
+    private static let floatingButtonHeight: CGFloat = 50.0
+    private static let floatingButtonMargin: CGFloat = 16.0
+
+    @objc private func floatingButtonPressed() {
+        self.floatingAction?.action()
+    }
+
     /// The history's engine, which the profile links under its page (the history on CoreList's backend); nil while the
     /// chat holds the history's scrolling (a poll's add-option field is focused), so the page unlinks it and scrolls alone.
     public var scrollEngine: PhysicsScrollEngine? {
@@ -175,7 +200,7 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
         
-    public init(context: AccountContext, chatLocation: ChatLocation, tag: EngineMessage.Tags?, hideTopPanels: Bool = false, externalWallpaper: ChatExternalWallpaper? = nil, navigationController: @escaping () -> NavigationController?) {
+    public init(context: AccountContext, chatLocation: ChatLocation, tag: EngineMessage.Tags?, hideTopPanels: Bool = false, externalWallpaper: ChatExternalWallpaper? = nil, statusKey: PeerInfoPaneKey = .savedMessages, navigationController: @escaping () -> NavigationController?) {
         self.context = context
         self.navigationController = navigationController
         self.externalWallpaper = externalWallpaper
@@ -232,7 +257,7 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
                 if tag == .polls {
                     return PeerInfoStatusData(text: strings.SharedMedia_PollCount(Int32(count)), isActivity: false, key: .polls)
                 } else {
-                    return PeerInfoStatusData(text: strings.Conversation_Messages(Int32(count)), isActivity: false, key: .savedMessages)
+                    return PeerInfoStatusData(text: strings.Conversation_Messages(Int32(count)), isActivity: false, key: statusKey)
                 }
             } else {
                 return nil
@@ -322,6 +347,9 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     }
     
     override public func didLoad() {
+        if let floatingButton = self.floatingButton, floatingButton.superview == nil {
+            self.view.addSubview(floatingButton)
+        }
         super.didLoad()
     }
     
@@ -371,7 +399,34 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
         self.coveringView.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
         transition.updateFrame(view: self.coveringView, frame: CGRect(origin: CGPoint(x: 0.0, y: -1.0), size: CGSize(width: size.width, height: topInset + 1.0)))
         
-        let combinedBottomInset = bottomInset
+        var combinedBottomInset = bottomInset
+        if let floatingButton = self.floatingButton, let floatingAction = self.floatingAction {
+            combinedBottomInset += PeerInfoChatPaneNode.floatingButtonHeight + PeerInfoChatPaneNode.floatingButtonMargin * 2.0
+            let buttonWidth = size.width - sideInset * 2.0 - PeerInfoChatPaneNode.floatingButtonMargin * 2.0
+            // `visibleHeight` is measured from the pane container's top, and the container places the pane above
+            // that by its own top inset (the pane's frame starts at -inset, set before this update), so the visible
+            // bottom in the pane is `visibleHeight - frame.minY`. While the profile shows only a strip of the pane it
+            // is near the pane's top: the button never leaves the pane (above it, it lay over the profile's rows) and
+            // shows only once the visible part has room for it.
+            let visibleBottom = min(size.height, visibleHeight - min(0.0, self.frame.minY)) - bottomInset
+            let buttonSpace = PeerInfoChatPaneNode.floatingButtonHeight + PeerInfoChatPaneNode.floatingButtonMargin * 2.0
+            let fits = visibleBottom - topInset >= buttonSpace
+            let buttonY = max(topInset + PeerInfoChatPaneNode.floatingButtonMargin, visibleBottom - PeerInfoChatPaneNode.floatingButtonMargin - PeerInfoChatPaneNode.floatingButtonHeight)
+            let buttonFrame = CGRect(x: sideInset + PeerInfoChatPaneNode.floatingButtonMargin, y: buttonY, width: buttonWidth, height: PeerInfoChatPaneNode.floatingButtonHeight)
+            floatingButton.isUserInteractionEnabled = fits
+            ComponentTransition(transition).setAlpha(view: floatingButton, alpha: fits ? 1.0 : 0.0)
+            floatingButton.backgroundColor = presentationData.theme.list.itemCheckColors.fillColor
+            floatingButton.layer.cornerRadius = PeerInfoChatPaneNode.floatingButtonHeight * 0.5
+            floatingButton.setTitle(floatingAction.title, for: .normal)
+            floatingButton.setTitleColor(presentationData.theme.list.itemCheckColors.foregroundColor, for: .normal)
+            floatingButton.titleLabel?.font = Font.semibold(17.0)
+            floatingButton.accessibilityLabel = floatingAction.title
+            floatingButton.highligthedChanged = { [weak floatingButton] highlighted in
+                floatingButton?.titleLabel?.alpha = highlighted ? 0.6 : 1.0
+            }
+            transition.updateFrame(view: floatingButton, frame: buttonFrame)
+            self.view.bringSubviewToFront(floatingButton)
+        }
         transition.updateFrame(node: self.chatController.displayNode, frame: chatFrame)
         self.chatController.updateIsScrollingLockedAtTop(isScrollingLockedAtTop: isScrollingLockedAtTop)
         // The pane is laid out on every step of a profile's scroll; the chat only when its layout changes.

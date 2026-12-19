@@ -13,6 +13,7 @@ import CallListUI
 import ChatListUI
 import NotificationSoundSelectionUI
 import PresentationDataUtils
+import TelegramPresentationData
 import PhoneNumberFormat
 import AccountUtils
 import InstantPageCache
@@ -4221,7 +4222,7 @@ private func helpSearchableItems(context: AccountContext) -> [SettingsSearchable
                 let controller = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: nil))
                 present(.immediate, controller)
                 
-                let _ = (context.engine.peers.resolvePeerByName(name: strings.Settings_TipsUsername, referrer: nil)
+                let _ = (context.engine.peers.resolvePeerByName(name: SonetaLinks.featuresChannelUsername, referrer: nil)
                 |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
                     guard case let .result(result) = result else {
                         return .complete()

@@ -386,7 +386,7 @@ extension PeerInfoScreenNode {
         
         let context = self.context
         let navigationController = self.controller?.navigationController as? NavigationController
-        self.tipsPeerDisposable.set((self.context.engine.peers.resolvePeerByName(name: self.presentationData.strings.Settings_TipsUsername, referrer: nil)
+        self.tipsPeerDisposable.set((self.context.engine.peers.resolvePeerByName(name: SonetaLinks.featuresChannelUsername, referrer: nil)
         |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
             guard case let .result(result) = result else {
                 return .complete()
