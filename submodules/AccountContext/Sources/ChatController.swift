@@ -1035,12 +1035,32 @@ public enum ChatControllerPresentationMode: Equatable {
     public enum StandardPresentation: Equatable {
         case `default`
         case previewing
-        case embedded(invertDirection: Bool)
+        /// A chat in a profile tab. `interactive` (Soneta's Wall) keeps the chat's input panel, replies and full
+        /// message menu; the other embedded chats (Saved, Polls) are read-only.
+        case embedded(invertDirection: Bool, interactive: Bool = false)
     }
     
     case standard(StandardPresentation)
     case overlay(NavigationController?)
     case inline(NavigationController?)
+}
+
+public extension ChatControllerPresentationMode {
+    /// An embedded chat without input (the Saved and Polls tabs): no input panel, no replies, a reduced message menu.
+    var isReadOnlyEmbedded: Bool {
+        if case .standard(.embedded(_, false)) = self {
+            return true
+        }
+        return false
+    }
+
+    /// An embedded chat with the chat's input (Soneta's Wall).
+    var isInteractiveEmbedded: Bool {
+        if case .standard(.embedded(_, true)) = self {
+            return true
+        }
+        return false
+    }
 }
 
 public enum ChatInputTextCommand: Equatable {

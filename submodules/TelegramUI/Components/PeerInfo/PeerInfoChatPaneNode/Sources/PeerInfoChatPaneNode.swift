@@ -98,6 +98,8 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     /// The wallpaper Profile v2 owns for its chat tabs (`ProfileChatWallpaper`): with it,
     /// the chat spans the whole pane and its messages pass under the tab strip and the bar, as other tabs' content does.
     private let externalWallpaper: ChatExternalWallpaper?
+    /// A chat with input (Soneta's Wall): `.embedded(interactive: true)`.
+    private let interactive: Bool
     /// With it, the wallpaper shown in the chat's area below the strip: a portal of the profile's at that wallpaper's own
     /// position on the screen, clipped there (`peerInfoChatPaneLayout`).
     private let wallpaperClipView: UIView?
@@ -163,6 +165,24 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     /// The page pins its tabs (a jump in the history while the page is below the pin).
     public var expandIfNeeded: (() -> Void)?
 
+    /// The keyboard's height over the profile, for a chat with input (Soneta's Wall): the chat lays its input panel out
+    /// above it. The profile sets it on its layout; a change lays the chat out again with the last pane parameters.
+    public private(set) var inputHeight: CGFloat = 0.0
+    private var relayout: ((ContainedViewLayoutTransition) -> Void)?
+
+    public func updateInputHeight(_ inputHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        guard self.interactive, self.inputHeight != inputHeight else {
+            return
+        }
+        let wasHidden = self.inputHeight == 0.0
+        self.inputHeight = inputHeight
+        self.relayout?(transition)
+        if wasHidden && inputHeight > 0.0 {
+            // The keyboard covers the pane's bottom: the page pins the pane, so the history shows above it.
+            self.expandIfNeeded?()
+        }
+    }
+
     /// The history's engine, which the profile links under its page (the history on CoreList's backend); nil while the
     /// chat holds the history's scrolling (a poll's add-option field is focused), so the page unlinks it and scrolls alone.
     public var scrollEngine: PhysicsScrollEngine? {
@@ -175,10 +195,11 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
         
-    public init(context: AccountContext, chatLocation: ChatLocation, tag: EngineMessage.Tags?, hideTopPanels: Bool = false, externalWallpaper: ChatExternalWallpaper? = nil, navigationController: @escaping () -> NavigationController?) {
+    public init(context: AccountContext, chatLocation: ChatLocation, tag: EngineMessage.Tags?, hideTopPanels: Bool = false, externalWallpaper: ChatExternalWallpaper? = nil, statusKey: PeerInfoPaneKey = .savedMessages, interactive: Bool = false, navigationController: @escaping () -> NavigationController?) {
         self.context = context
         self.navigationController = navigationController
         self.externalWallpaper = externalWallpaper
+        self.interactive = interactive
         if let externalWallpaper {
             let wallpaperClipView = UIView()
             wallpaperClipView.clipsToBounds = true
@@ -196,7 +217,7 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
         
         self.coveringView = UIView()
         
-        self.chatController = context.sharedContext.makeChatController(context: context, chatLocation: chatLocation, subject: tag.flatMap { .tag($0) }, botStart: nil, mode: .standard(.embedded(invertDirection: true)), params: (hideTopPanels || externalWallpaper != nil) ? ChatControllerParams(hideTopPanels: hideTopPanels, externalWallpaper: externalWallpaper) : nil)
+        self.chatController = context.sharedContext.makeChatController(context: context, chatLocation: chatLocation, subject: tag.flatMap { .tag($0) }, botStart: nil, mode: .standard(.embedded(invertDirection: true, interactive: interactive)), params: (hideTopPanels || externalWallpaper != nil) ? ChatControllerParams(hideTopPanels: hideTopPanels, externalWallpaper: externalWallpaper) : nil)
         self.chatController.navigation_setNavigationController(navigationController())
         
         super.init()
@@ -232,7 +253,7 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
                 if tag == .polls {
                     return PeerInfoStatusData(text: strings.SharedMedia_PollCount(Int32(count)), isActivity: false, key: .polls)
                 } else {
-                    return PeerInfoStatusData(text: strings.Conversation_Messages(Int32(count)), isActivity: false, key: .savedMessages)
+                    return PeerInfoStatusData(text: strings.Conversation_Messages(Int32(count)), isActivity: false, key: statusKey)
                 }
             } else {
                 return nil
@@ -371,11 +392,14 @@ public final class PeerInfoChatPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScro
         self.coveringView.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
         transition.updateFrame(view: self.coveringView, frame: CGRect(origin: CGPoint(x: 0.0, y: -1.0), size: CGSize(width: size.width, height: topInset + 1.0)))
         
+        self.relayout = { [weak self] transition in
+            self?.update(size: size, topInset: topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expandProgress, navigationHeight: navigationHeight, presentationData: presentationData, synchronous: false, transition: transition)
+        }
         let combinedBottomInset = bottomInset
         transition.updateFrame(node: self.chatController.displayNode, frame: chatFrame)
         self.chatController.updateIsScrollingLockedAtTop(isScrollingLockedAtTop: isScrollingLockedAtTop)
         // The pane is laid out on every step of a profile's scroll; the chat only when its layout changes.
-        let chatLayout = ContainerViewLayout(size: chatFrame.size, metrics: LayoutMetrics(widthClass: .compact, heightClass: .compact, orientation: nil), deviceMetrics: deviceMetrics, intrinsicInsets: UIEdgeInsets(top: chatTopInset, left: sideInset, bottom: combinedBottomInset, right: sideInset), safeInsets: UIEdgeInsets(top: chatTopInset + 4.0, left: sideInset, bottom: combinedBottomInset, right: sideInset), reservedCorners: .none, division: nil, additionalInsets: UIEdgeInsets(), statusBarHeight: nil, inputHeight: nil, inputHeightIsInteractivellyChanging: false, inVoiceOver: false, presentedInFormSheet: false)
+        let chatLayout = ContainerViewLayout(size: chatFrame.size, metrics: LayoutMetrics(widthClass: .compact, heightClass: .compact, orientation: nil), deviceMetrics: deviceMetrics, intrinsicInsets: UIEdgeInsets(top: chatTopInset, left: sideInset, bottom: combinedBottomInset, right: sideInset), safeInsets: UIEdgeInsets(top: chatTopInset + 4.0, left: sideInset, bottom: combinedBottomInset, right: sideInset), reservedCorners: .none, division: nil, additionalInsets: UIEdgeInsets(), statusBarHeight: nil, inputHeight: self.inputHeight > 0.0 ? self.inputHeight : nil, inputHeightIsInteractivellyChanging: false, inVoiceOver: false, presentedInFormSheet: false)
         if self.chatLayoutGate.admits(chatLayout) {
             self.chatController.containerLayoutUpdated(chatLayout, transition: transition)
         }

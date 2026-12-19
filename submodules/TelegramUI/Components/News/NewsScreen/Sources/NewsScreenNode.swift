@@ -1,4 +1,5 @@
 import Foundation
+import ReadLaterUI
 import UIKit
 import AsyncDisplayKit
 import Display
@@ -60,6 +61,8 @@ struct NewsPostMenu {
     var reactionSelected: ((MessageReaction.Reaction, Bool) -> Void)? = nil
     /// `.lifted` only: the post's messages (an album's all), which its Report reports.
     var messageIds: [EngineMessage.Id] = []
+    /// The post's message whose text Read Later keeps (an album's captioned one); nil when it may not be kept.
+    var readLaterMessage: EngineMessage? = nil
 }
 
 /// A post's card read by its row's list (`NewsReadMetrics.setPreview`): the card's geometry while the menu is open
@@ -274,6 +277,9 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             self?.openTuningPanel(sourceView: view)
         }
         // VoiceOver's actions on the switch: the tab bar item's menu, with no menu to close first.
+        self.headerView.openReadLater = { [weak self] in
+            self?.controller?.openReadLater()
+        }
         self.headerView.reloadFeed = { [weak self] in
             self?.reloadFeed()
         }
@@ -1701,6 +1707,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             } else {
                 preview = .chat(peer: peer, messageId: first.id)
             }
+            let readLaterCandidate = messages.first(where: { !$0.text.isEmpty }) ?? first
             self.openPostMenu?(row, gesture, NewsPostMenu(preview: preview, hasFeedbackActions: segment == 0, interesting: { [weak self] in
                 self?.castVote(.like, messageId: first.id)
             }, notInterested: { [weak feedbackController] in
@@ -1735,7 +1742,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 } else {
                     self.toggleReaction(message: first, reaction: reaction)
                 }
-            }, messageIds: messages.map(\.id).sorted()))
+            }, messageIds: messages.map(\.id).sorted(), readLaterMessage: readLaterCanSave(readLaterCandidate) ? readLaterCandidate : nil))
         }
         // The feeds' sponsored posts: a tap opens the ad's link, a long press or its badge its menu.
         var adActions: NewsFeedAdActions?

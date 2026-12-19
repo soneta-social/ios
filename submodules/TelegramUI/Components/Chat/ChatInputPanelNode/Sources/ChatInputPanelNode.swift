@@ -65,7 +65,14 @@ open class ChatInputPanelNode: ASDisplayNode {
     open func updateAbsoluteRect(_ rect: CGRect, within containerSize: CGSize, transition: ContainedViewLayoutTransition) {
     }
     
+    /// Whether the panel steps in from the screen's rounded bottom corners (`chatInputPanelCompactBottomSideInset`). Off
+    /// where the panel is not at the bottom of the screen (Soneta's Wall, whose composer is at the top of a profile tab).
+    public var keepsClearOfScreenCorners: Bool = true
+    
     public final func compactBottomSideInset(bottomInset: CGFloat, deviceMetrics: DeviceMetrics) -> CGFloat {
+        if !self.keepsClearOfScreenCorners {
+            return 0.0
+        }
         return chatInputPanelCompactBottomSideInset(bottomInset: bottomInset, deviceMetrics: deviceMetrics)
     }
     

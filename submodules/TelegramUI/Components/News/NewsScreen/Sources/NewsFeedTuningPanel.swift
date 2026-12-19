@@ -24,22 +24,27 @@ struct NewsFeedTuningRow: Equatable {
 
 /// The News header's leading button: sparkles, which open the tuning panel (FeedPrototype's "Tune Your Algorithm").
 /// A bar button's content: the bar owns its taps, highlight and glass; the glyph takes the bar's button colour.
+/// Also the header's Read Later button (`symbolName` "bookmark"), beside the Compact / Expanded switch, as Android's
+/// News has its bookmarks item beside Tune.
 final class NewsTuneButtonComponent: Component {
     typealias EnvironmentType = NavigationButtonEnvironment
 
-    init() {
+    let symbolName: String
+
+    init(symbolName: String = "sparkles") {
+        self.symbolName = symbolName
     }
 
     static func ==(lhs: NewsTuneButtonComponent, rhs: NewsTuneButtonComponent) -> Bool {
-        return true
+        return lhs.symbolName == rhs.symbolName
     }
 
     final class View: UIView {
         private let imageView = UIImageView()
+        private var symbolName: String?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
-            self.imageView.image = UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .medium))?.withRenderingMode(.alwaysTemplate)
             self.imageView.contentMode = .center
             self.addSubview(self.imageView)
         }
@@ -48,7 +53,11 @@ final class NewsTuneButtonComponent: Component {
             fatalError("init(coder:) has not been implemented")
         }
 
-        func update(availableSize: CGSize, environment: Environment<NavigationButtonEnvironment>) -> CGSize {
+        func update(symbolName: String, availableSize: CGSize, environment: Environment<NavigationButtonEnvironment>) -> CGSize {
+            if self.symbolName != symbolName {
+                self.symbolName = symbolName
+                self.imageView.image = UIImage(systemName: symbolName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .medium))?.withRenderingMode(.alwaysTemplate)
+            }
             let theme = environment[NavigationButtonEnvironment.self].value.theme
             self.imageView.tintColor = theme.buttonColor
             let size = CGSize(width: 44.0, height: 44.0)
@@ -62,7 +71,7 @@ final class NewsTuneButtonComponent: Component {
     }
 
     func update(view: View, availableSize: CGSize, state: EmptyComponentState, environment: Environment<NavigationButtonEnvironment>, transition: ComponentTransition) -> CGSize {
-        return view.update(availableSize: availableSize, environment: environment)
+        return view.update(symbolName: self.symbolName, availableSize: availableSize, environment: environment)
     }
 }
 

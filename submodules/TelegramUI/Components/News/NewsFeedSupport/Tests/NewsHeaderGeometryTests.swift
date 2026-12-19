@@ -79,6 +79,9 @@ final class NewsHeaderGeometryTests: XCTestCase {
         XCTAssertEqual(newsHeaderRowTrailingObstacleX(width: 402.0, safeRightInset: 0.0, trailingButtonsInset: 0.0, moreButtonInSideColumn: false), 342.0)
         XCTAssertEqual(newsHeaderRowTrailingObstacleX(width: 466.0, safeRightInset: 84.0, trailingButtonsInset: 0.0, moreButtonInSideColumn: false), 322.0)
         XCTAssertEqual(newsHeaderRowTrailingObstacleX(width: 466.0, safeRightInset: 84.0, trailingButtonsInset: 0.0, moreButtonInSideColumn: true), 376.0)
+        // The switch and Read Later share the trailing pill; in the side column the row keeps only its margin.
+        XCTAssertEqual(newsHeaderRowTrailingObstacleX(width: 402.0, safeRightInset: 0.0, trailingButtonsInset: 0.0, moreButtonInSideColumn: false, trailingButtonCount: 2), 298.0)
+        XCTAssertEqual(newsHeaderRowTrailingObstacleX(width: 466.0, safeRightInset: 84.0, trailingButtonsInset: 0.0, moreButtonInSideColumn: true, trailingButtonCount: 2), 376.0)
         // Its widest the island then spans the band less the row's margins.
         let field = CGRect(x: 16.0, y: 8.0, width: 370.0, height: 44.0)
         let geometry = newsHeaderGeometry(width: 466.0, statusBarHeight: 54.0, leftInset: 0.0, rightInset: 84.0, islandFittingWidth: 600.0, moreButtonMinX: newsHeaderRowTrailingObstacleX(width: 466.0, safeRightInset: 84.0, trailingButtonsInset: 0.0, moreButtonInSideColumn: true), searchNodeHeight: 60.0, searchFieldFrameInNode: field)

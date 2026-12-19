@@ -100,6 +100,8 @@ public final class EntityKeyboardComponent: Component {
     public let stickerContent: EmojiPagerContentComponent?
     public let maskContent: EmojiPagerContentComponent?
     public let gifContent: GifPagerContentComponent?
+    /// Soneta 1.3: the round video messages kept in Saved Messages, a page after the GIFs' (`.savedRounds`).
+    public let savedRoundsContent: GifPagerContentComponent?
     public let hasRecentGifs: Bool
     public let availableGifSearchEmojies: [GifSearchEmoji]
     public let defaultToEmojiTab: Bool
@@ -162,8 +164,10 @@ public final class EntityKeyboardComponent: Component {
         useExternalSearchContainer: Bool,
         hidePanels: Bool = false,
         customTintColor: UIColor? = nil,
-        alwaysShowsTopPanel: Bool = false
+        alwaysShowsTopPanel: Bool = false,
+        savedRoundsContent: GifPagerContentComponent? = nil
     ) {
+        self.savedRoundsContent = savedRoundsContent
         self.theme = theme
         self.strings = strings
         self.isContentInFocus = isContentInFocus
@@ -227,6 +231,9 @@ public final class EntityKeyboardComponent: Component {
             return false
         }
         if lhs.gifContent != rhs.gifContent {
+            return false
+        }
+        if lhs.savedRoundsContent != rhs.savedRoundsContent {
             return false
         }
         if lhs.hasRecentGifs != rhs.hasRecentGifs {
@@ -431,6 +438,11 @@ public final class EntityKeyboardComponent: Component {
                 }
             }
             
+            if let savedRoundsContent = component.savedRoundsContent {
+                contents.append(AnyComponentWithIdentity(id: "savedRounds", component: AnyComponent(savedRoundsContent)))
+                contentIcons.append(PagerComponentContentIcon(id: "savedRounds", imageName: "Chat/Input/Media/EntityInputSavedRoundsIcon", title: component.strings.SavedRounds_Tab))
+            }
+
             if let gifContent = component.gifContent {
                 contents.append(AnyComponentWithIdentity(id: "gifs", component: AnyComponent(gifContent)))
                 contentIcons.append(PagerComponentContentIcon(id: "gifs", imageName: "Chat/Input/Media/EntityInputGifsIcon", title: component.strings.EmojiInput_TabGifs))

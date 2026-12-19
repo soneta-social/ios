@@ -58,12 +58,13 @@ public func newsBandCenter(width: CGFloat, leftInset: CGFloat, rightInset: CGFlo
 /// What the island keeps 10 pt from at the top row's trailing end (`newsHeaderGeometry`'s `moreButtonMinX`): the "…"
 /// button, where ChatListHeaderComponent puts it (16 pt in from the safe inset, past an island's trailing inset), or,
 /// with the button in iPhone Duo's side column, a point 10 pt past the row's 16 pt margin from the band's edge.
-public func newsHeaderRowTrailingObstacleX(width: CGFloat, safeRightInset: CGFloat, trailingButtonsInset: CGFloat, moreButtonInSideColumn: Bool) -> CGFloat {
+/// `trailingButtonCount` icon buttons share the row's trailing pill, 44 pt each (the switch and Read Later).
+public func newsHeaderRowTrailingObstacleX(width: CGFloat, safeRightInset: CGFloat, trailingButtonsInset: CGFloat, moreButtonInSideColumn: Bool, trailingButtonCount: Int = 1) -> CGFloat {
     let bandEdge = width - safeRightInset
     if moreButtonInSideColumn {
         return bandEdge - 16.0 + NewsHeaderMetrics.islandToMoreButtonSpacing
     }
-    return bandEdge - 16.0 - trailingButtonsInset - 44.0
+    return bandEdge - 16.0 - trailingButtonsInset - 44.0 * CGFloat(max(1, trailingButtonCount))
 }
 
 /// - `leftInset`, `rightInset`: the safe insets, which differ beside iPhone Duo's side strip.

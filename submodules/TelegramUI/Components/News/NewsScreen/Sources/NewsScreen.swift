@@ -21,6 +21,7 @@ import ChatMessageItemCommon
 import EntityKeyboard
 import AnimationCache
 import MultiAnimationRenderer
+import ReadLaterUI
 
 /// The News tab: For you and Added feeds under the chat list's header and search.
 public final class NewsScreen: ViewController {
@@ -243,6 +244,9 @@ public final class NewsScreen: ViewController {
                 menu.share()
             })
         })))
+        if let item = self.readLaterMenuItem(menu: menu) {
+            items.append(item)
+        }
 
         let navigationController = self.navigationController as? NavigationController
         let source: ContextContentSource
@@ -364,6 +368,9 @@ public final class NewsScreen: ViewController {
                     translate()
                 })
             })))
+        }
+        if let item = self.readLaterMenuItem(menu: menu) {
+            items.append(item)
         }
         items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuForward, icon: { theme in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor)
@@ -610,13 +617,38 @@ public final class NewsScreen: ViewController {
         return max(200.0, window.bounds.height - top - 10.0 - menuHeight - bottom)
     }
 
+    /// Read Later's item (Soneta 1.3): keeps the post's text on this device, or takes it out.
+    private func readLaterMenuItem(menu: NewsPostMenu) -> ContextMenuItem? {
+        guard let message = menu.readLaterMessage else {
+            return nil
+        }
+        let context = self.context
+        return .action(ContextMenuActionItem(text: readLaterMenuTitle(context: context, message: message, strings: self.presentationData.strings), icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReadingList"), color: theme.contextMenu.primaryColor)
+        }, action: { [weak self] _, f in
+            f(.default)
+            let content = readLaterToggle(context: context, message: message)
+            Queue.mainQueue().after(0.2, {
+                self?.presentToast(content)
+            })
+        }))
+    }
+
+    /// Read Later's list, from the header's bookmark button and the "…" menu (the tab bar item's long press).
+    func openReadLater() {
+        // The menu is the tab bar item's, which shows over any tab: a tab that is not selected is not the tab bar's
+        // child and has no navigation controller, so the list goes on the root one.
+        let navigationController = (self.navigationController as? NavigationController) ?? (self.context.sharedContext.mainWindow?.viewController as? NavigationController)
+        navigationController?.pushViewController(readLaterListScreen(context: self.context))
+    }
+
     private func presentToast(_ content: UndoOverlayContent) {
         self.present(UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: false, action: { _ in
             return false
         }), in: .window(.root))
     }
 
-    /// The "…" menu's items: Reload, Mark all as read, and the Compact / Expanded choice.
+    /// The "…" menu's items: Reload, Mark all as read, Read Later, and the Compact / Expanded choice.
     private func moreMenuItems() -> [ContextMenuItem] {
         let strings = self.presentationData.strings
         let displayMode = self.newsNode.displayMode
@@ -635,6 +667,12 @@ public final class NewsScreen: ViewController {
             }, action: { [weak self] _, f in
                 f(.default)
                 self?.newsNode.markAllAsRead()
+            })),
+            .action(ContextMenuActionItem(text: strings.ReadLater_Title, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReadingList"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] _, f in
+                f(.default)
+                self?.openReadLater()
             })),
             .separator
         ]

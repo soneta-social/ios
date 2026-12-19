@@ -52,8 +52,12 @@ below Show more is marked once the text is expanded.
   always apply. A stored choice read while the screen's own save is out is not applied, but it still counts as the
   first read, so later changes from elsewhere morph (`NewsDisplayModeReports`). On iPhone Duo the
   switch is in the side strip, as the "…" button was (`.custom` is a column item).
-- **The "…" menu** (`NewsScreen.tabBarItemContextAction`: Reload Feed, Mark All as Read, Compact / Expanded) is the
-  tab bar item's; VoiceOver reaches its Reload Feed and Mark All as Read as the header switch's actions. Its Compact / Expanded items show the size icon on the left and the current mode's check on
+- **The "…" menu** (`NewsScreen.tabBarItemContextAction`: Reload Feed, Mark All as Read, Read Later, Compact /
+  Expanded) is the tab bar item's; VoiceOver reaches its Reload Feed and Mark All as Read as the header switch's
+  actions. Read Later (Soneta 1.3, `ReadLaterUI`) is also a header button (2026-12-19), a bookmark left
+  of the switch in its pill, as Android's News has it beside Tune: the island keeps clear of both
+  (`newsHeaderRowTrailingObstacleX`'s `trailingButtonCount`), so on a 402 pt screen it is narrower than its 228 pt
+  minimum. Its Compact / Expanded items show the size icon on the left and the current mode's check on
   the right: `icon` with `iconPosition: .left`, and the check as `additionalLeftIcon`, which
   `ContextControllerActionsStackNode` lays out on the RIGHT despite its name (the rich-text editor's list items use
   the same pair).

@@ -587,6 +587,17 @@ private final class PeerInfoPendingPane {
                 expandIfNeeded()
             }
             paneNode = chatPaneNode
+        case .wall:
+            // Soneta: the Wall group's chat with its input, newest post first: posting, replies, reactions and the
+            // message menu work as in the group; a non-member's first post joins it (`wallJoinGate`), as on Android.
+            guard let wallPeer = data.wallPeer else {
+                preconditionFailure()
+            }
+            let chatPaneNode = PeerInfoChatPaneNode(context: context, chatLocation: .peer(id: wallPeer.id), tag: nil, externalWallpaper: chatExternalWallpaper, statusKey: .wall, interactive: true, navigationController: chatControllerInteraction.navigationController)
+            chatPaneNode.expandIfNeeded = {
+                expandIfNeeded()
+            }
+            paneNode = chatPaneNode
         }
         paneNode.externalDataUpdated = externalDataUpdated
         paneNode.parentController = parentController
@@ -649,6 +660,15 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
     }
     
     private var currentPanes: [PeerInfoPaneKey: PeerInfoPaneWrapper] = [:]
+    /// The keyboard's height over the profile, passed to a tab whose chat has input (Soneta's Wall).
+    private var inputHeight: CGFloat = 0.0
+
+    public func updateInputHeight(_ inputHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.inputHeight = inputHeight
+        for (_, pane) in self.currentPanes {
+            (pane.node as? PeerInfoChatPaneNode)?.updateInputHeight(inputHeight, transition: transition)
+        }
+    }
     private var pendingPanes: [PeerInfoPaneKey: PeerInfoPendingPane] = [:]
     private var shouldFadeIn = false
     private var initialStoryFolderId: Int64?
@@ -1095,6 +1115,10 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
         }
         
         self.currentParams = (size, sideInset, topInset, bottomInset, deviceMetrics, visibleHeight, expansionFraction, presentationData, data, areTabsHidden, disableTabSwitching, navigationHeight)
+        for (_, pane) in self.currentPanes {
+            // A tab made since the keyboard last changed takes its height.
+            (pane.node as? PeerInfoChatPaneNode)?.updateInputHeight(self.inputHeight, transition: .immediate)
+        }
         
         let backgroundColor: UIColor
         if self.currentPaneKey == .gifts {
@@ -1486,6 +1510,8 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                         canReorder = true
                     case .polls:
                         content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_PanePolls, entities: [], enableAnimations: false))
+                    case .wall:
+                        content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.ProfileWall_Title, entities: [], enableAnimations: false))
                     }
                     
                     var tabAccessibilityLabel: String?

@@ -77,7 +77,7 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
         switch chatLocation {
         case .peer, .replyThread, .customChatContents:
             if chatLocation.peerId == context.account.peerId, presentationInterfaceState.hasSearchTags {
-                if case .standard(.embedded(false)) = presentationInterfaceState.mode {
+                if case .standard(.embedded(false, _)) = presentationInterfaceState.mode {
                     placeholderText = strings.Common_Search
                 } else {
                     placeholderText = strings.Chat_SearchTagsPlaceholder
@@ -266,7 +266,7 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
                     if presentationInterfaceState.historyFilter != nil {
                         placeholderText = self.strings.Common_Search
                     } else if self.chatLocation.peerId == self.context.account.peerId, presentationInterfaceState.hasSearchTags {
-                        if case .standard(.embedded(false)) = presentationInterfaceState.mode {
+                        if case .standard(.embedded(false, _)) = presentationInterfaceState.mode {
                             placeholderText = strings.Common_Search
                         } else {
                             placeholderText = self.strings.Chat_SearchTagsPlaceholder

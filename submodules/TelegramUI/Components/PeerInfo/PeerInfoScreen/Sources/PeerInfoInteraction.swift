@@ -31,6 +31,8 @@ final class PeerInfoInteraction {
     let performBotCommand: (PeerInfoBotCommand) -> Void
     let editingOpenPublicLinkSetup: () -> Void
     let editingOpenNameColorSetup: () -> Void
+    /// Soneta: Edit Profile's Wall row.
+    let editingOpenProfileWall: () -> Void
     let editingOpenInviteLinksSetup: () -> Void
     let editingOpenDiscussionGroupSetup: () -> Void
     let editingOpenAddToCommunity: () -> Void
@@ -114,6 +116,7 @@ final class PeerInfoInteraction {
         performBotCommand: @escaping (PeerInfoBotCommand) -> Void,
         editingOpenPublicLinkSetup: @escaping () -> Void,
         editingOpenNameColorSetup: @escaping () -> Void,
+        editingOpenProfileWall: @escaping () -> Void,
         editingOpenInviteLinksSetup: @escaping () -> Void,
         editingOpenDiscussionGroupSetup: @escaping () -> Void,
         editingOpenAddToCommunity: @escaping () -> Void,
@@ -196,6 +199,7 @@ final class PeerInfoInteraction {
         self.performBotCommand = performBotCommand
         self.editingOpenPublicLinkSetup = editingOpenPublicLinkSetup
         self.editingOpenNameColorSetup = editingOpenNameColorSetup
+        self.editingOpenProfileWall = editingOpenProfileWall
         self.editingOpenInviteLinksSetup = editingOpenInviteLinksSetup
         self.editingOpenDiscussionGroupSetup = editingOpenDiscussionGroupSetup
         self.editingOpenAddToCommunity = editingOpenAddToCommunity

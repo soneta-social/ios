@@ -463,6 +463,8 @@ public final class PeerInfoScreenData {
     /// Set for a bot listed in `agent_bot_ids`: the provider keys its profile shows.
     public let agentSettingsContext: AgentSettingsContext?
     public let agentState: AgentSettingsContext.State?
+    /// Soneta: the group the profile's Wall tab shows (`profileWallPeer`).
+    public let wallPeer: EnginePeer?
     
     public let _isContact: Bool
     public var forceIsContact: Bool = false
@@ -525,8 +527,10 @@ public final class PeerInfoScreenData {
         sharedMediaPeer: EnginePeer? = nil,
         walletBalance: Int64? = nil,
         agentSettingsContext: AgentSettingsContext? = nil,
-        agentState: AgentSettingsContext.State? = nil
+        agentState: AgentSettingsContext.State? = nil,
+        wallPeer: EnginePeer? = nil
     ) {
+        self.wallPeer = wallPeer
         self.peer = peer
         self.chatPeer = chatPeer
         self.savedMessagesPeer = savedMessagesPeer
@@ -1595,6 +1599,25 @@ public func peerInfoScreenData(
 
             let forcedLinkedCommunityId = Atomic<EnginePeer.Id?>(value: nil)
             
+            // Soneta: the Wall the bio names, resolved again only when the bio changes. The account's own peer is
+            // also Saved Messages' info page, which is no profile: only My Profile shows the user's own Wall.
+            let wallPeer: Signal<EnginePeer?, NoError>
+            if case .peer = chatLocation, userPeerId.namespace == Namespaces.Peer.CloudUser, userPeerId != context.account.peerId || isMyProfile {
+                wallPeer = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.AboutText(id: userPeerId))
+                |> map { aboutText -> String? in
+                    if case let .known(value) = aboutText {
+                        return value
+                    }
+                    return nil
+                }
+                |> distinctUntilChanged
+                |> mapToSignal { about -> Signal<EnginePeer?, NoError> in
+                    return profileWallPeer(context: context, userId: userPeerId, about: about)
+                }
+            } else {
+                wallPeer = .single(nil)
+            }
+            
             return combineLatest(
                 context.account.viewTracker.peerView(peerId, updateData: true),
                 peerInfoAvailableMediaPanes(context: context, peerId: peerId, chatLocation: chatLocation, isMyProfile: isMyProfile, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic),
@@ -1617,10 +1640,10 @@ public func peerInfoScreenData(
                 premiumGiftOptions,
                 webAppPermissions,
                 savedMusicContext.state,
-                combineLatest(businessConnectedBot, walletBalance, agentState)
+                combineLatest(businessConnectedBot, walletBalance, agentState, wallPeer)
             )
             |> mapToSignal { peerView, availablePanes, globalNotificationSettings, encryptionKeyFingerprint, status, hasStories, hasStoryArchive, recommendedBots, accountIsPremium, savedMessagesPeer, hasSavedMessagesChats, hasSavedMessages, hasSavedMessageTags, hasBotPreviewItems, personalChannel, privacySettings, starsRevenueContextAndState, revenueContextAndState, premiumGiftOptions, webAppPermissions, savedMusicState, businessConnectedBotAndWalletBalanceAndAgentState -> Signal<PeerInfoScreenData, NoError> in
-                let (businessConnectedBot, walletBalance, agentState) = businessConnectedBotAndWalletBalanceAndAgentState
+                let (businessConnectedBot, walletBalance, agentState, wallPeer) = businessConnectedBotAndWalletBalanceAndAgentState
                 var availablePanes = availablePanes
                 if isMyProfile {
                     availablePanes?.insert(.stories, at: 0)
@@ -1686,6 +1709,11 @@ public func peerInfoScreenData(
                         currentAvailablePanes.insert(mainTabKey, at: 0)
                         availablePanes = currentAvailablePanes
                     }
+                }
+                
+                // Soneta: a profile's Wall is its first tab, as on Android.
+                if wallPeer != nil, let user = peerView.peers[userPeerId] as? TelegramUser, user.botInfo == nil {
+                    availablePanes?.insert(.wall, at: 0)
                 }
                 
                 let peer = peerView.peers[userPeerId]
@@ -1808,7 +1836,8 @@ public func peerInfoScreenData(
                         sharedMediaPeer: sharedMediaPeer,
                         walletBalance: walletBalance,
                         agentSettingsContext: agentSettingsContext,
-                        agentState: agentState
+                        agentState: agentState,
+                        wallPeer: wallPeer
                     )
                 }
             }

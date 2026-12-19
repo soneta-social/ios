@@ -358,6 +358,7 @@ swift_library(
         "//submodules/TelegramUI/Components/ListViewItemCoreListHost",
         "//submodules/TelegramUI/Components/Chat/ChatHistoryListViewBackend",
         "//submodules/TelegramUI/Components/News/NewsScreen",
+        "//submodules/TelegramUI/Components/ReadLater/ReadLaterUI",
         "//submodules/TelegramUI/Components/News/NewsFeedSupport",
         "//submodules/TelegramUI/Components/Stories/StoryContainerScreen",
         "//submodules/TelegramUI/Components/CameraScreen",

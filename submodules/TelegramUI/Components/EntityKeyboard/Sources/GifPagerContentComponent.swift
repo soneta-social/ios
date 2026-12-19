@@ -28,6 +28,8 @@ public final class GifPagerContentComponent: Component {
         case recent
         case trending
         case emojiSearch([String])
+        /// Soneta: the round video messages kept in Saved Messages, drawn as circles, with no search.
+        case savedRounds
     }
     
     public final class InputInteraction {
@@ -93,6 +95,8 @@ public final class GifPagerContentComponent: Component {
     public let searchInitiallyHidden: Bool
     public let searchState: EmojiPagerContentComponent.SearchState
     public let hideBackground: Bool
+    /// Shown in the middle of the page when it has no items and is not loading.
+    public let emptyText: String?
     
     public init(
         context: AccountContext,
@@ -105,8 +109,10 @@ public final class GifPagerContentComponent: Component {
         searchCategories: EmojiSearchCategories?,
         searchInitiallyHidden: Bool,
         searchState: EmojiPagerContentComponent.SearchState,
-        hideBackground: Bool
+        hideBackground: Bool,
+        emptyText: String? = nil
     ) {
+        self.emptyText = emptyText
         self.context = context
         self.inputInteraction = inputInteraction
         self.subject = subject
@@ -134,6 +140,9 @@ public final class GifPagerContentComponent: Component {
             return false
         }
         if lhs.isLoading != rhs.isLoading {
+            return false
+        }
+        if lhs.emptyText != rhs.emptyText {
             return false
         }
         if lhs.loadMoreToken != rhs.loadMoreToken {
@@ -486,6 +495,7 @@ public final class GifPagerContentComponent: Component {
         private var batchVideoContext: BatchVideoRenderingContext?
         
         private var currentLoadMoreToken: String?
+        private var emptyTextView: ImmediateTextView?
         
         override init(frame: CGRect) {
             self.clippingView = UIView()
@@ -751,7 +761,13 @@ public final class GifPagerContentComponent: Component {
                         
                     validIds.insert(itemId)
                     
-                    let itemFrame = itemLayout.frame(at: index).offsetBy(dx: 0.0, dy: searchInset)
+                    var itemFrame = itemLayout.frame(at: index).offsetBy(dx: 0.0, dy: searchInset)
+                    let isRound = component.subject == .savedRounds
+                    if isRound {
+                        // A round video fills a circle inscribed in its cell, a little apart from its neighbours.
+                        let side = floor(min(itemLayout.itemSize, itemFrame.height) - 6.0)
+                        itemFrame = CGRect(origin: CGPoint(x: floor(itemFrame.minX + (itemLayout.itemSize - side) * 0.5), y: floor(itemFrame.minY + (itemFrame.height - side) * 0.5)), size: CGSize(width: side, height: side))
+                    }
                     
                     var itemTransition: ComponentTransition = transition
                     var updateItemLayerPlaceholder = false
@@ -821,11 +837,18 @@ public final class GifPagerContentComponent: Component {
                     itemTransition.setPosition(layer: itemLayer, position: itemFrame.center)
                     
                     itemLayer.isVisibleForAnimations = true
+                    if isRound {
+                        itemLayer.cornerRadius = itemFrame.width * 0.5
+                        itemLayer.masksToBounds = true
+                    }
                     
                     if let placeholderView = self.visibleItemPlaceholderViews[itemId] {
                         if placeholderView.layer.position != itemPosition || placeholderView.layer.bounds != itemBounds {
                             itemTransition.setFrame(view: placeholderView, frame: itemFrame)
                             placeholderView.update(size: itemFrame.size)
+                        }
+                        if isRound {
+                            placeholderView.layer.cornerRadius = itemFrame.width * 0.5
                         }
                     }
                     
@@ -994,6 +1017,28 @@ public final class GifPagerContentComponent: Component {
             }
             
             self.updateVisibleItems(attemptSynchronousLoads: true, transition: transition, fromScrolling: false)
+            
+            if let emptyText = component.emptyText, component.items.isEmpty, !component.isLoading {
+                let emptyTextView: ImmediateTextView
+                if let current = self.emptyTextView {
+                    emptyTextView = current
+                } else {
+                    emptyTextView = ImmediateTextView()
+                    emptyTextView.maximumNumberOfLines = 0
+                    emptyTextView.textAlignment = .center
+                    emptyTextView.isUserInteractionEnabled = false
+                    self.emptyTextView = emptyTextView
+                    self.clippingView.addSubview(emptyTextView)
+                }
+                emptyTextView.attributedText = NSAttributedString(string: emptyText, font: Font.regular(15.0), textColor: keyboardChildEnvironment.theme.chat.inputMediaPanel.stickersSectionTextColor)
+                let sideInset: CGFloat = 32.0 + max(pagerEnvironment.containerInsets.left, pagerEnvironment.containerInsets.right)
+                let textSize = emptyTextView.updateLayout(CGSize(width: max(1.0, availableSize.width - sideInset * 2.0), height: availableSize.height))
+                let visibleHeight = availableSize.height - pagerEnvironment.containerInsets.top - pagerEnvironment.containerInsets.bottom
+                emptyTextView.frame = CGRect(origin: CGPoint(x: floor((availableSize.width - textSize.width) * 0.5), y: pagerEnvironment.containerInsets.top + floor((visibleHeight - textSize.height) * 0.5)), size: textSize)
+            } else if let emptyTextView = self.emptyTextView {
+                self.emptyTextView = nil
+                emptyTextView.removeFromSuperview()
+            }
             
             var clippingInset: CGFloat = 0.0
             if case .emojiSearch = component.subject {
