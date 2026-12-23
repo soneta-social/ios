@@ -6,7 +6,7 @@ Soneta is a fork of Telegram for iOS. This file holds what every task needs. The
 - **A `CLAUDE.md` beside a subsystem's code.** It loads when you read a file in that directory. Read it first when you plan a change from elsewhere. Find one with `git ls-files '*CLAUDE.md' | grep -i <name>`.
 - **`AGENTS.md`**: how to check a visual change from recorded frames.
 
-Where another document says "root `CLAUDE.md`, X", read section X of `PROJECT_GUIDE.md`.
+A section name in quotes without a file, here or as "root `CLAUDE.md`, X" in another document, is a section of `PROJECT_GUIDE.md`.
 
 New notes go beside the subsystem's code. Rules that every Soneta task needs go here; keep this file under 12 KB. Don't add to `PROJECT_GUIDE.md`.
 
