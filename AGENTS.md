@@ -1,7 +1,8 @@
 # AGENTS.md
 
-Guidance for coding agents working in this repository. The project guide is [`CLAUDE.md`](CLAUDE.md): how to build,
-which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of each subsystem. Read it first.
+Guidance for coding agents working in this repository. Read [`.claude/CLAUDE.md`](.claude/CLAUDE.md) first: how
+to build and the rules every task needs. The full guide, with each subsystem's invariants, is
+[`PROJECT_GUIDE.md`](PROJECT_GUIDE.md); `CLAUDE.md` below means these two.
 
 ## Visual features and animations: judge them from recorded frames
 
