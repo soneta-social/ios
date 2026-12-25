@@ -33,6 +33,7 @@ import PeerInfoScreen
 import PeerInfoStoryGridScreen
 import ShareWithPeersScreen
 import ChatEmptyNode
+import ClipsScreen
 import NewsScreen
 
 private class DetailsChatPlaceholderNode: ASDisplayNode, NavigationDetailsPlaceholderNode {
@@ -84,6 +85,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public var callListController: CallListController?
     public var chatListController: ChatListController?
     public var accountSettingsController: PeerInfoScreen?
+    private var clipsController: ClipsScreen?
     public var newsController: NewsScreen?
     
     private var permissionsDisposable: Disposable?
@@ -232,6 +234,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             controllers.append(callListController)
         }
         controllers.append(newsController)
+        let clipsController = self.makeClipsController(source: newsSource)
+        self.clipsController = clipsController
+        controllers.append(clipsController)
         controllers.append(chatListController)
         
         var restoreSettignsController: (ViewController & SettingsController)?
@@ -275,6 +280,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.pushViewController(tabBarController, animated: false)
     }
         
+    private func makeClipsController(source: EngineFeedSource) -> ClipsScreen {
+        return ClipsScreen(context: self.context, feedSource: source, openChats: { [weak self] in
+            self?.openChatsController(activateSearch: false)
+        })
+    }
+
     public func updateRootControllers(showCallsTab: Bool, newsSource: EngineFeedSource) {
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
@@ -283,20 +294,25 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab {
             controllers.append(self.callListController!)
         }
+        let previousClips = self.clipsController
         let previousNews = self.newsController
         if previousNews?.feedSource != newsSource {
+            self.clipsController = self.makeClipsController(source: newsSource)
             self.newsController = NewsScreen(context: self.context, feedSource: newsSource)
         }
         if let newsController = self.newsController {
             controllers.append(newsController)
         }
+        if let clipsController = self.clipsController {
+            controllers.append(clipsController)
+        }
         controllers.append(self.chatListController!)
         controllers.append(self.accountSettingsController!)
 
-        // Keep News selected across source changes. If Calls disappears, select Chats.
+        // Keep News or Clips selected across source changes. If Calls disappears, select Chats.
         var selectedIndex: Int?
         if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
-            let replacement: ViewController? = currentController === previousNews ? self.newsController : self.chatListController
+            let replacement: ViewController? = currentController === previousNews ? self.newsController : (currentController === previousClips ? self.clipsController : self.chatListController)
             selectedIndex = controllers.firstIndex(where: { $0 === replacement })
         }
         rootTabController.setControllers(controllers, selectedIndex: selectedIndex)

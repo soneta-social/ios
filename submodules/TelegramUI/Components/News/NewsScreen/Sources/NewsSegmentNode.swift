@@ -7,6 +7,7 @@ import AccountContext
 import TelegramPresentationData
 import GlassBackgroundComponent
 import HorizontalTabsComponent
+import NewsFeedComponents
 import NewsFeedSupport
 
 /// The For you | Added tabs: the same glass `HorizontalTabsComponent` the Peer Info media tabs use

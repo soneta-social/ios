@@ -17321,6 +17321,16 @@ Error: %8$@";
 "News.Tuning.Title" = "Tune Your Feed";
 "News.Tuning.Apply" = "Apply";
 "News.Tuning.Preview" = "Choose the topics you’d like to see in For you.";
+/* Channel video feed */
+"Clips.Title" = "Clips";
+"Clips.WatchInChats" = "Watch in Chats";
+"Clips.Joined" = "Joined";
+"Clips.Interested" = "You'll see more clips like this";
+"Clips.Empty" = "No clips yet. Pull down to refresh.";
+"Clips.EmptyAdded" = "Videos from channels you follow will appear here. Pull down to refresh.";
+"Clips.Error" = "Couldn't load clips. Pull down to retry.";
+"Clips.Views" = "%@ views";
+
 "News.Segment.ForYou" = "For you";
 "News.Segment.Added" = "Added";
 "News.MarkAllAsRead" = "Mark All as Read";
