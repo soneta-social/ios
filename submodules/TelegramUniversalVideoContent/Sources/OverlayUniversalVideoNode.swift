@@ -228,3 +228,9 @@ public final class OverlayUniversalVideoNode: OverlayMediaItemNode, AVPictureInP
         return false
     }
 }
+
+/// A message video played in place by a screen that does not reach Postbox itself (the Clips feed): the node is
+/// made here, where the account's handle is already passed on to the player.
+public func makeEmbeddedUniversalVideoNode(context: AccountContext, decoration: UniversalVideoDecoration, content: UniversalVideoContent, priority: UniversalVideoPriority = .embedded, autoplay: Bool = false) -> UniversalVideoNode {
+    return UniversalVideoNode(context: context, postbox: context.account.postbox, audioSession: context.sharedContext.mediaManager.audioSession, manager: context.sharedContext.mediaManager.universalVideoManager, decoration: decoration, content: content, priority: priority, autoplay: autoplay)
+}

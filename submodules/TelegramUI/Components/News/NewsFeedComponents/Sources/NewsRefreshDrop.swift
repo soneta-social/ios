@@ -5,19 +5,18 @@ import ComponentFlow
 import TelegramPresentationData
 import GlassBackgroundComponent
 import NewsFeedSupport
-import NewsFeedComponents
 
 /// The drop: a glass circle in the island's glass container (merged with the island on iOS 26), with the sticker in
 /// the accent colour inside it (spec §2.1, §2.4). It stays in the hierarchy at 0.01 pt inside the island when unused
 /// (`newsRefreshDropFrame`), so the first pull frame does not build a glass view.
-final class NewsRefreshDrop {
-    let glassView = GlassBackgroundView()
+public final class NewsRefreshDrop {
+    public let glassView = GlassBackgroundView()
     private let stickerLayer = SimpleLayer()
     private let stickerMaskLayer = SimpleLayer()
     private var frames: NewsStickerFrames?
     private var isLoadingFrames = false
 
-    init() {
+    public init() {
         self.glassView.isUserInteractionEnabled = false
         self.stickerLayer.mask = self.stickerMaskLayer
         self.glassView.contentView.layer.addSublayer(self.stickerLayer)
@@ -25,7 +24,7 @@ final class NewsRefreshDrop {
 
     /// `isRecording`: a vertex of a flight's recording (`NewsScreenNode.dropBake`), which keeps the glass on
     /// (`newsRefreshDropGlassIsOn`).
-    func update(pose: NewsRefreshDropPose, islandSize: CGSize, theme: PresentationTheme, isRecording: Bool = false) {
+    public func update(pose: NewsRefreshDropPose, islandSize: CGSize, theme: PresentationTheme, isRecording: Bool = false) {
         if self.frames == nil, !self.isLoadingFrames {
             self.isLoadingFrames = true
             NewsStickerFrames.load(completion: { [weak self] frames in

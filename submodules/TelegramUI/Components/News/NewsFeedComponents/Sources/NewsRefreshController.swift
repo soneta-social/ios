@@ -5,20 +5,20 @@ import NewsFeedSupport
 
 /// Ticks `NewsRefreshModel` on a shared display link while anything moves, and hands its output to the screen
 /// (spec §5.3). Page 0 is For you, 1 is Added.
-final class NewsRefreshController {
+public final class NewsRefreshController {
     private var model = NewsRefreshModel()
     private var link: SharedDisplayLinkDriver.Link?
     private let haptic = HapticFeedback()
     /// Applying the hold makes the list report its offset, which calls back into `tick`.
     private var isTicking = false
     /// The page whose refresh runs; nil while idle.
-    private(set) var refreshPage: Int?
+    public private(set) var refreshPage: Int?
     /// No refresh runs (the model's idle phase): the drop's pose is a function of the gap alone.
-    var isIdle: Bool {
+    public var isIdle: Bool {
         return self.model.phase == .idle
     }
     /// Off screen nothing is drawn, so the link pauses; the model is a function of time and resumes where it should.
-    var isScreenVisible = true {
+    public var isScreenVisible = true {
         didSet {
             if self.isScreenVisible != oldValue {
                 if self.isScreenVisible {
@@ -30,31 +30,34 @@ final class NewsRefreshController {
         }
     }
 
-    var selectedPage: (() -> Int)?
-    var makeInput: ((Int) -> NewsRefreshInput?)?
-    var onBegin: ((Int) -> Void)?
-    var onInsertRows: ((Int, Bool) -> Void)?
-    var onHold: ((Int, CGFloat) -> Void)?
-    var onPose: ((Int, NewsRefreshDropPose) -> Void)?
+    public var selectedPage: (() -> Int)?
+    public var makeInput: ((Int) -> NewsRefreshInput?)?
+    public var onBegin: ((Int) -> Void)?
+    public var onInsertRows: ((Int, Bool) -> Void)?
+    public var onHold: ((Int, CGFloat) -> Void)?
+    public var onPose: ((Int, NewsRefreshDropPose) -> Void)?
     /// The page's refresh ended (`refreshPage` cleared).
-    var onRefreshEnded: ((Int) -> Void)?
+    public var onRefreshEnded: ((Int) -> Void)?
+
+    public init() {
+    }
 
     deinit {
         self.link?.invalidate()
     }
 
     /// The list moved: the pull may have begun or changed.
-    func listMoved() {
+    public func listMoved() {
         self.tick()
     }
 
-    func fetchEnded(_ outcome: NewsRefreshOutcome) {
+    public func fetchEnded(_ outcome: NewsRefreshOutcome) {
         self.model.fetchEnded(outcome)
         self.tick()
     }
 
     /// A tab switch or search began.
-    func detach() {
+    public func detach() {
         guard let page = self.refreshPage, let input = self.makeInput?(page) else {
             return
         }
